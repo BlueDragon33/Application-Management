@@ -4,6 +4,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadTs } from "./helpers/load-ts.mjs";
+import { createLegacyTimePacket, normalizeLegacyTime } from "../app/tools/russian-time-trainer/legacy-time-export.mjs";
 
 const root = "app/tools/russian-time-trainer/";
 const { timeLessons, translatedWord, translateStudyText } = loadTs(root + "content.ts");
@@ -53,6 +54,7 @@ test("browser progress is scoped by identity and later retries preserve a solved
 test("initial trainer markup has language boundaries and no Vietnamese translation", () => {
   const Trainer = loadTs(root + "trainer.tsx", {
     "next/link": { __esModule: true, default: ({ children, ...props }) => React.createElement("a", props, children) },
+    "./legacy-time-export.mjs": { createLegacyTimePacket },
   }).default;
   const html = renderToStaticMarkup(React.createElement(Trainer, { storagePrefix: trainerStoragePrefix("qa") }));
   assert.match(html, /<main lang="en"/);
@@ -135,4 +137,19 @@ test("every playable Russian course entry has an exact-text bundled clip", () =>
   }
   assert.equal(bundledAudio({ id: "late-1", ru: "поздно" }).source, "recording");
   assert.equal(bundledAudio({ id: "daily-13", ru: "Different text" }), undefined);
+});
+
+
+test("RDM migration exports only the authenticated prefix and preserves historical preferences", () => {
+  const prefix=trainerStoragePrefix("qa learner"),other=trainerStoragePrefix("other");
+  const values=new Map([[prefix+"lesson","asking"],[prefix+"attempted:en-ru/what-time","1"],[prefix+"solved:en-ru/what-time","1"],[prefix+"memory:v1:today-1:listening",JSON.stringify({stage:2,due:123456,attempts:3})],[prefix+"calendar:days:v1:0","1"],[prefix+"calendar:days:v1:13","1"],[prefix+"calendar:form:v1","today-1"],[prefix+"calendar:settings:v1",JSON.stringify({rate:.75,repeats:3,pause:2})],[other+"lesson","plans"]]);
+  const reads=[],before=JSON.stringify([...values]),storage={getItem:k=>{reads.push(k);return values.get(k)??null}};
+  const packet=createLegacyTimePacket(storage,prefix);
+  assert.deepEqual(normalizeLegacyTime(packet),packet);
+  assert.deepEqual(packet.calendarHistory,{completedDays:[0,13],formId:"today-1",settings:{rate:.75,repeats:3,pause:2}});
+  assert.equal(packet.memory.length,1);assert.equal(packet.solved.length,1);
+  assert.ok(reads.every(k=>k.startsWith(prefix)));assert.equal(JSON.stringify([...values]),before);
+  assert.doesNotMatch(JSON.stringify(packet),/qa%20learner|other/);
+  assert.throws(()=>createLegacyTimePacket(storage,"unscoped"));
+  values.set(prefix+"calendar:days:v1:1","broken");assert.throws(()=>createLegacyTimePacket(storage,prefix));
 });

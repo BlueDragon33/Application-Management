@@ -18,6 +18,7 @@ import { PronunciationStatus, useRussianAudio } from "./pronunciation";
 import TrainerHelp from "./trainer-help";
 import { StudyWords, useContextTranslation } from "./translation";
 import styles from "./trainer.module.css";
+import { createLegacyTimePacket } from "./legacy-time-export.mjs";
 
 const views = {
   audio: { en: "Audio practice", ru: "Аудиотренировка" },
@@ -71,6 +72,7 @@ export default function RussianTimeTrainer({ storagePrefix }: { storagePrefix: s
   const [answer, setAnswer] = useState<string | null>(null);
   const [progress, setProgress] = useState(emptyProgress);
   const [saveState, setSaveState] = useState<"loading" | "saved" | "session">("loading");
+  const [exportStatus, setExportStatus] = useState<Bilingual | null>(null);
 
   useEffect(() => {
     const documentRoot = document.documentElement;
@@ -162,6 +164,28 @@ export default function RussianTimeTrainer({ storagePrefix }: { storagePrefix: s
       recordTrainingAnswer(window.localStorage, storagePrefix, key, isCorrect);
     } catch {
       setSaveState("session");
+    }
+  }
+
+  function exportHistory() {
+    // Explicit user gesture, current authenticated source prefix only; no network or data writes.
+    try {
+      const storage = window.localStorage;
+      const packet = createLegacyTimePacket(storage, storagePrefix);
+      // A second snapshot detects changes from other tabs during export.
+      if (JSON.stringify(packet) !== JSON.stringify(createLegacyTimePacket(storage, storagePrefix))) throw new Error("History changed");
+      const blob = new Blob([JSON.stringify(packet, null, 2)], { type: "application/json" });
+      if (blob.size > 256000) throw new Error("History exceeds limit");
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement("a");
+        link.href = url; link.download = "russian-time-trainer-history.json";
+        document.body.append(link);
+        try { link.click(); } finally { link.remove(); }
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 30000); }
+      setExportStatus({ en: "History file prepared. Keep it and import it in Russian Display-Master Settings. Unsaved session-only answers are not included.", ru: "Файл истории подготовлен. Сохраните его и импортируйте в настройках Russian Display-Master. Несохранённые ответы текущего сеанса не включены." });
+    } catch {
+      setExportStatus({ en: "History export failed: local storage unavailable, changed or invalid. Existing data was not modified.", ru: "Не удалось экспортировать историю: локальные данные недоступны, изменились или недопустимы. Исходные данные не изменены." });
     }
   }
 
@@ -298,6 +322,13 @@ export default function RussianTimeTrainer({ storagePrefix }: { storagePrefix: s
               saved: { en: "Saved on this device", ru: "Сохранено на этом устройстве" },
               session: { en: "Progress is available for this visit only", ru: "Прогресс доступен только в этом сеансе" },
             }[saveState]} /></p>
+            <div className={styles.actions}>
+              <button type="button" className={styles.control} disabled={saveState === "loading"} onClick={exportHistory}>
+                Export saved history <span lang="ru">Экспорт сохранённой истории</span>
+              </button>
+            </div>
+            <p className={styles.saveNote}><Pair text={{ en: "For migration to Russian Display-Master. Exports saved local progress, review history and calendar preferences; does not send anything.", ru: "Для переноса в Russian Display-Master. Экспорт сохранённого локального прогресса, истории повторения и настроек календаря; данные не отправляются." }} /></p>
+            {exportStatus && <p className={styles.saveNote} role="status"><Pair text={exportStatus} /></p>}
             <ul className={styles.progressList}>
               {timeLessons.map(item => {
                 const keys = practiceDirections.flatMap(practice => item.examples.map(entry => practiceKey(practice, entry.id)));
