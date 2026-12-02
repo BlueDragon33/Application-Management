@@ -180,7 +180,7 @@ export default function RussianTimeTrainer({ storagePrefix }: { storagePrefix: s
       try {
         const link = document.createElement("a");
         link.href = url; link.download = "russian-time-trainer-history.json";
-        document.body.append(link);
+        document.body.appendChild(link);
         try { link.click(); } finally { link.remove(); }
       } finally { setTimeout(() => URL.revokeObjectURL(url), 30000); }
       setExportStatus({ en: "History file prepared. Keep it and import it in Russian Display-Master Settings. Unsaved session-only answers are not included.", ru: "Файл истории подготовлен. Сохраните его и импортируйте в настройках Russian Display-Master. Несохранённые ответы текущего сеанса не включены." });
