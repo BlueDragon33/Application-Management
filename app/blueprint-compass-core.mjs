@@ -79,3 +79,16 @@ export function isAllowedRepository(value, registered) {
     && /^BlueDragon33\/[A-Za-z0-9_.-]+$/.test(value)
     && Array.isArray(registered) && registered.includes(value);
 }
+
+/** Normalize search text only; never rewrite labels, repository IDs or selection. */
+function normalizeCompassSearch(value) {
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
+/** One shared registry search result for both the list and the Graph highlights. */
+export function filterCompassProjects(projects, query) {
+  const needle = normalizeCompassSearch(query.trim());
+  return projects.filter(project =>
+    normalizeCompassSearch(`${project.name} ${project.repository} ${project.group}`).includes(needle),
+  );
+}

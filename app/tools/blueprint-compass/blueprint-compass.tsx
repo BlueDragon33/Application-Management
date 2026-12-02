@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import styles from "./blueprint-compass.module.css";
 import BlueprintNeuralOverview from "./blueprint-neural-overview";
 import HubGraphContractAdmission from "./hub-graph-contract-admission";
+import { filterCompassProjects } from "../../blueprint-compass-core.mjs";
 
 type Project = { id: string; name: string; repository: string; group: string; state: string; summary: string };
 type Row = { number: number; title: string; url: string; draft: boolean; headSha: string | null; labels: string[] };
@@ -40,9 +41,7 @@ export default function BlueprintCompass({ projects }: { projects: Project[] }) 
   const directionPrompt = entry && observedHead
     ? `BLUEPRINT OS — ${direction}\nRepository: ${entry.repository}\nObserved default HEAD: ${observedHead}\nVerify live ACTIVE Constitution, approved objective, authorized draft HEAD and exact evidence before edits. Default HEAD is not candidate or deployment authority.\n${selectedDirection.stop}\nFINISH_PRODUCT is proposed in Hub #178, not ACTIVE law. Retain all current protected gates. No routine permission requests, no automatic publish/merge, no paid resources or hosted Preview. No background execution promise.`
     : "";
-  const visible = useMemo(() => projects.filter(project =>
-    `${project.name} ${project.repository} ${project.group}`.toLowerCase().includes(query.trim().toLowerCase()),
-  ), [projects, query]);
+  const visible = useMemo(() => filterCompassProjects(projects, query), [projects, query]);
   const matchingProjectIds = query.trim() ? visible.map(project => project.id) : undefined;
 
   useEffect(() => {

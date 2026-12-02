@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { createRequire } from "node:module";
+import * as compassCore from "../app/blueprint-compass-core.mjs";
 
 const require = createRequire(import.meta.url);
 const React = require("react");
@@ -30,6 +31,7 @@ test("selection never displays another project's evidence, including pending and
     require: name => name === "next/link" ? { default: ({ children, ...props }) => React.createElement("a", props, children) }
       : name === "./blueprint-neural-overview" ? { default: () => React.createElement("div", { "data-testid": "neural-source-fixture" }) }
       : name === "./hub-graph-contract-admission" ? { default: () => React.createElement("div", { "data-testid": "hub-contract-fixture" }) }
+      : name === "../../blueprint-compass-core.mjs" ? compassCore
       : name.endsWith(".css") ? { default: {} } : require(name),
     fetch: (url, options) => url === "/api/projects/repositories"
       ? Promise.resolve({ ok: true, json: async () => ({ ok: true, unmanaged: [] }) })
