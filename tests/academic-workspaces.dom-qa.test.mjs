@@ -30,7 +30,35 @@ dom.window.HTMLElement.prototype.scrollIntoView = function () { scrollHistory.pu
 const Link = (props) => React.createElement("a", { href: props.href }, props.children);
 const css = new Proxy({}, { get: (_target, key) => String(key) });
 
-function loadComponent(relative, domain, domainImport) {
+// JSDOM has no IndexedDB. This test double supplies only the async storage
+// contract to the real component. Browser QA covers the actual transaction.
+class CourseworkConflict extends Error {}
+const courseworkRows = new Map();
+let rejectCourseworkWrite = false;
+const courseworkStore = {
+  CourseworkConflict,
+  async readCoursework(key) {
+    if (courseworkRows.has(key)) return structuredClone(courseworkRows.get(key));
+    const legacy = window.localStorage.getItem(key);
+    const projects = legacy === null ? [] : courseworkDomain.validateCourseworkProjects(JSON.parse(legacy));
+    if (!projects) throw new Error("Invalid legacy coursework");
+    return {revision: 0, legacy, projects};
+  },
+  async writeCoursework(key, previous, projects, signal) {
+    signal.throwIfAborted();
+    if (rejectCourseworkWrite) throw new Error("Synthetic storage rejection");
+    const saved = courseworkRows.get(key);
+    if ((saved?.revision ?? 0) !== previous.revision ||
+        (!saved && window.localStorage.getItem(key) !== previous.legacy)) {
+      throw new CourseworkConflict("Synthetic stale snapshot");
+    }
+    const next = {revision: previous.revision + 1, legacy: null, projects: structuredClone(projects)};
+    courseworkRows.set(key, next);
+    return structuredClone(next);
+  }
+};
+
+function loadComponent(relative, domain, domainImport, otherImports = {}) {
   const source = readFileSync(new URL("../" + relative, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     fileName: relative,
@@ -51,6 +79,7 @@ function loadComponent(relative, domain, domainImport) {
     if (name === "next/link") return { __esModule: true, default: Link };
     if (name.endsWith(".module.css")) return { __esModule: true, default: css };
     if (name === domainImport) return domain;
+    if (Object.hasOwn(otherImports, name)) return otherImports[name];
     throw new Error("Unexpected dependency in DOM QA: " + name);
   };
   const evaluate = new Function("require", "module", "exports", compiled.outputText);
@@ -63,7 +92,8 @@ const ThesisPlanner = loadComponent(
   "app/tools/thesis-planner/thesis-planner.tsx", thesisDomain, "./thesis-domain.mjs"
 );
 const CourseworkWorkbench = loadComponent(
-  "app/apps/coursework-workbench/coursework-workbench.tsx", courseworkDomain, "./coursework-domain.mjs"
+  "app/apps/coursework-workbench/coursework-workbench.tsx", courseworkDomain, "./coursework-domain.mjs",
+  { "./coursework-store": courseworkStore }
 );
 const account = { email: "qa@example.test", displayName: "QA" };
 
@@ -87,6 +117,7 @@ async function clickGuide() {
 
 test("Thesis Next Action button navigates to first unverified milestone with focus", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   scrollHistory.length = 0;
   const cleanup = await mount(ThesisPlanner);
   try {
@@ -100,6 +131,7 @@ test("Thesis Next Action button navigates to first unverified milestone with foc
 
 test("Coursework Next Action button opens creation form if project list is empty", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   scrollHistory.length = 0;
   const cleanup = await mount(CourseworkWorkbench);
   try {
@@ -112,6 +144,7 @@ test("Coursework Next Action button opens creation form if project list is empty
 
 test("Coursework Next Action honors saved assignment and focuses its next stage", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   scrollHistory.length = 0;
   window.localStorage.setItem("application-management:coursework-workbench:v1:qa%40example.test", JSON.stringify([{
     id: "course-1", title: "Project", subject: "IU-5", kind: "coursework",
@@ -129,6 +162,7 @@ test("Coursework Next Action honors saved assignment and focuses its next stage"
 
 test("Invalid stored assignments are not overwritten during mount", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   const key = "application-management:coursework-workbench:v1:qa%40example.test";
   window.localStorage.setItem(key, "not-json:\\garbled");
   const cleanup = await mount(CourseworkWorkbench);
@@ -140,6 +174,7 @@ test("Invalid stored assignments are not overwritten during mount", async () => 
 
 test("Thesis valid JSON restoration updates the UI and persists the recovered record", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   window.confirm = () => true;
   const saved = {
     topic: "Reproducible RAG baseline", department: "ИУ-5", advisor: "",
@@ -167,6 +202,7 @@ test("Thesis valid JSON restoration updates the UI and persists the recovered re
 
 test("Switching account does not render previous account's coursework in a new account", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   const a = "application-management:coursework-workbench:v1:qa%40example.test";
   const b = "application-management:coursework-workbench:v1:second%40example.test";
   window.localStorage.setItem(a, JSON.stringify([{
@@ -191,17 +227,30 @@ test("Switching account does not render previous account's coursework in a new a
   }
 });
 
-test("External storage event fail-closes subsequent writes in Coursework", async () => {
+async function uploadCoursework(value) {
+  const serialized = typeof value === "string" ? value : JSON.stringify(value);
+  const picker = document.querySelector('input[type="file"]');
+  assert.ok(picker, "Coursework import input exists");
+  Object.defineProperty(picker, "files", {
+    configurable: true, value: [{ size: Buffer.byteLength(serialized), text: async () => serialized }]
+  });
+  await act(async () => picker.dispatchEvent(new window.Event("change", { bubbles: true })));
+}
+
+test("A stale Coursework revision fails closed without replacing the other tab's data", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   const key = "application-management:coursework-workbench:v1:qa%40example.test";
   const cleanup = await mount(CourseworkWorkbench);
   try {
-    const before = window.localStorage.getItem(key);
-    await act(async () => window.dispatchEvent(new window.StorageEvent("storage", {
-      key, storageArea: window.localStorage, oldValue: before, newValue: '[{"external":true}]',
-    })));
+    window.confirm = () => true;
+    const external = {revision: 1, legacy: null, projects: []};
+    courseworkRows.set(key, external);
+    await uploadCoursework(courseworkDomain.createCourseworkBackup([]));
+    assert.match(document.body.textContent, /Dữ liệu đã thay đổi ở tab khác/);
     assert.match(document.body.textContent, /Đã khóa ghi/);
-    assert.equal(window.localStorage.getItem(key), before);
+    assert.deepEqual(courseworkRows.get(key), external);
+    assert.doesNotMatch(document.body.textContent, /Đã lưu bản khôi phục/);
   } finally { await cleanup(); }
 });
 
@@ -211,6 +260,7 @@ test("JSON import remains reachable by keyboard and exposes a visible focus affo
     [CourseworkWorkbench, "app/apps/coursework-workbench/coursework-workbench.module.css"]
   ]) {
     window.localStorage.clear();
+    courseworkRows.clear();
     const cleanup = await mount(Component);
     try {
       const picker = document.querySelector('input[type="file"]');
@@ -231,6 +281,7 @@ test("JSON import remains reachable by keyboard and exposes a visible focus affo
 
 test("Coursework JSON import restores the selected project and remains intact after remount", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   window.confirm = () => true;
   const key = "application-management:coursework-workbench:v1:qa%40example.test";
   const item = {
@@ -247,9 +298,11 @@ test("Coursework JSON import restores the selected project and remains intact af
       configurable: true, value: [{size: content.length, text: async () => content}]
     });
     await act(async () => picker.dispatchEvent(new window.Event("change", { bubbles: true })));
-    const record = JSON.parse(window.localStorage.getItem(key));
-    assert.equal(record.length, 1);
-    assert.equal(record[0].id, item.id);
+    const record = courseworkRows.get(key);
+    assert.equal(record.revision, 1);
+    assert.deepEqual(record.projects, [item]);
+    assert.equal(window.localStorage.getItem(key), null, "Legacy storage is left unchanged");
+    assert.match(document.body.textContent, /Đã lưu bản khôi phục/);
     assert.match(document.body.textContent, /Recovered assignment/);
   } finally { await cleanup(); }
   cleanup = await mount(CourseworkWorkbench);
@@ -261,6 +314,7 @@ test("Coursework JSON import restores the selected project and remains intact af
 
 test("Importing invalid Coursework JSON preserves previously saved assignments", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   window.confirm = () => true;
   const key = "application-management:coursework-workbench:v1:qa%40example.test";
   const original = [{
@@ -277,8 +331,31 @@ test("Importing invalid Coursework JSON preserves previously saved assignments",
     });
     await act(async () => picker.dispatchEvent(new window.Event("change", { bubbles: true })));
     assert.equal(JSON.parse(window.localStorage.getItem(key))[0].id, "safe");
-    assert.match(document.body.textContent, /File JSON không đúng cấu trúc/);
+    assert.match(document.body.textContent, /không đúng cấu trúc Coursework Workbench v1/);
+    assert.equal(courseworkRows.has(key), false);
   } finally { await cleanup(); }
+});
+
+test("Coursework reports a failed write without replacing the saved record or claiming success", async () => {
+  window.localStorage.clear();
+  courseworkRows.clear();
+  const key = "application-management:coursework-workbench:v1:qa%40example.test";
+  const original = {
+    id: "kept", title: "Keep saved coursework", subject: "Algorithms", kind: "coursework",
+    teacher: "", dueDate: "", requirements: "", notes: "", stages: {},
+  };
+  const saved = { revision: 1, legacy: null, projects: [original] };
+  courseworkRows.set(key, saved);
+  const cleanup = await mount(CourseworkWorkbench);
+  try {
+    window.confirm = () => true;
+    rejectCourseworkWrite = true;
+    await uploadCoursework(courseworkDomain.createCourseworkBackup([]));
+    assert.deepEqual(courseworkRows.get(key), saved);
+    assert.match(document.body.textContent, /Keep saved coursework/);
+    assert.match(document.body.textContent, /Bản đã lưu vẫn nguyên/);
+    assert.doesNotMatch(document.body.textContent, /Đã lưu bản khôi phục/);
+  } finally { rejectCourseworkWrite = false; await cleanup(); }
 });
 
 function luminanceFromCssRgb(value) {
@@ -338,6 +415,7 @@ test("authored academic CSS computed contrast: inputs, project boundaries and gu
 
 test("Thesis guide precedes long milestone checklist in DOM reading and mobile visual order", async () => {
   window.localStorage.clear();
+  courseworkRows.clear();
   const cleanup = await mount(ThesisPlanner);
   try {
     const guide = document.querySelector('[aria-label="Hướng dẫn bước tiếp theo"]');
