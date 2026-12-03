@@ -24,11 +24,18 @@ test("two independent local stores, scoped by account, with a backup path", () =
   const coursework = file("app/apps/coursework-workbench/coursework-workbench.tsx");
   assert.match(thesis, /application-management:thesis-planner:v1:/);
   assert.match(coursework, /application-management:coursework-workbench:v1:/);
+  const courseworkStore = file("app/apps/coursework-workbench/coursework-store.ts");
   for (const source of [thesis, coursework]) {
     assert.match(source, /encodeURIComponent\(user\.email/);
-    assert.match(source, /localStorage\.setItem/);
-    assert.match(source, /JSON\.parse\(await file\.text\(\)\)/);
     assert.match(source, /URL\.createObjectURL/);
+  }
+  assert.match(thesis, /localStorage\.setItem/);
+  assert.match(thesis, /JSON\.parse\(await file\.text\(\)\)/);
+  assert.match(coursework, /parseCourseworkBackupText\(await file\.text\(\)\)/);
+  assert.match(courseworkStore, /localStorage\.getItem\(key\)/);
+  assert.doesNotMatch(courseworkStore, /localStorage\.(setItem|removeItem)/);
+  assert.match(courseworkStore, /transaction\(STORE, "readwrite"\)/);
+  for (const source of [thesis, coursework, courseworkStore]) {
     assert.doesNotMatch(source, /fetch\(|XMLHttpRequest|navigator\.sendBeacon/);
   }
 });
@@ -43,12 +50,12 @@ test("evidence state requires a nonempty user-entered evidence reference", () =>
 test("academic modules keep independent domain schemas and per-account hydration guards", () => {
   const thesis = file("app/tools/thesis-planner/thesis-planner.tsx");
   const coursework = file("app/apps/coursework-workbench/coursework-workbench.tsx");
-  for (const source of [thesis, coursework]) {
-    assert.match(source, /loadedKey !== storageKey/);
-    assert.match(source, /setStorageBlocked\(true\)/);
-    assert.match(source, /addEventListener\("storage", onStorage\)/);
-    assert.match(source, /if \(loadedKey !== storageKey\) return/);
-  }
+  assert.match(thesis, /loadedKey !== storageKey/);
+  assert.match(thesis, /addEventListener\("storage", onStorage\)/);
+  assert.match(coursework, /CourseworkAccount key=\{storageKey\}/);
+  assert.match(coursework, /if \(!loaded \|\| !snapshot\.current/);
+  assert.match(coursework, /return \(\) => controller\.abort\(\)/);
+  assert.match(coursework, /setStorageBlocked\(true\)/);
   assert.match(thesis, /thesis-domain\.mjs/);
   assert.match(coursework, /coursework-domain\.mjs/);
   assert.doesNotMatch(thesis, /coursework-domain\.mjs/);

@@ -165,6 +165,7 @@ try {
   await page.locator('form input:not([type])').nth(0).fill("Local QA coursework B");
   await page.locator('form input:not([type])').nth(1).fill("Databases");
   await page.getByRole("button", { name: /Tạo bài tập/ }).click();
+  await page.getByText(/Trạng thái lưu: Lưu cục bộ trên thiết bị/).waitFor();
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: /Local QA coursework A/ }).waitFor();
   await page.getByRole("button", { name: /Local QA coursework B/ }).waitFor();
@@ -176,8 +177,48 @@ try {
   assert.equal(courseBackup.schema, "coursework-workbench/v1");
   assert.equal(courseBackup.projects.length, 2);
   await setJsonImport(page, courseBackup);
-  await page.getByRole("status").filter({ hasText: "Đã khôi phục dữ liệu cục bộ" }).waitFor();
+  await page.getByRole("status").filter({ hasText: "Đã lưu bản khôi phục" }).waitFor();
   record("Coursework JSON export/import retains 2 projects", true);
+  // Large recovery and transaction rollback, using only disposable local fixtures.
+  const large = {
+    ...courseBackup,
+    projects: Array.from({ length: 40 }, (_, index) => ({
+      ...courseBackup.projects[0], id: "qa-large-" + index, title: "Local QA large " + index,
+      requirements: "ẵ".repeat(6500), notes: "ỗ".repeat(6500),
+    })),
+  };
+  await setJsonImport(page, large);
+  await page.getByRole("status").filter({ hasText: "Đã lưu bản khôi phục" }).waitFor();
+  const largeDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Xuất JSON" }).click();
+  const largeBytes = fileBytes(await (await largeDownload).path());
+  assert.ok(largeBytes.byteLength > 1024 * 1024);
+  const largeExport = JSON.parse(largeBytes.toString("utf8"));
+  assert.deepEqual(largeExport, large);
+  await setJsonImport(page, largeExport);
+  await page.getByRole("status").filter({ hasText: "Đã lưu bản khôi phục" }).waitFor();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Local QA large 39/ }).waitFor();
+  record("Coursework backup over 1 MiB exports, restores and reloads", true, "bytes=" + largeBytes.byteLength);
+
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const result = put.apply(this, args);
+      if (this.name === "accounts" && this.transaction.db.name === "application-management-coursework") {
+        this.transaction.abort();
+      }
+      return result;
+    };
+  });
+  await setJsonImport(page, courseBackup);
+  await page.getByRole("status").filter({ hasText: "Bản đã lưu vẫn nguyên" }).waitFor();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Local QA large 39/ }).waitFor();
+  const afterFailureDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Xuất JSON" }).click();
+  assert.deepEqual(fileBytes(await (await afterFailureDownload).path()), largeBytes);
+  record("Coursework failed write leaves existing backup byte-identical", true);
   await visualSizes(page, "coursework");
   record("Browser page errors absent", pageErrors.length === 0, pageErrors.join(" | ").slice(0, 500));
   await context.close();

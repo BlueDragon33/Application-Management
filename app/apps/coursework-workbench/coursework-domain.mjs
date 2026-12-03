@@ -52,3 +52,40 @@ export function parseCourseworkBackup(value) {
   if (!record(value) || value.schema !== COURSEWORK_BACKUP_SCHEMA) return null;
   return validateCourseworkProjects(value.projects);
 }
+
+// Bound the file read independently of device storage quota. The current v1
+// maximum canonical catalogue (100 records, 6x JSON escapes) is under 54 MB,
+// including the original two-space exporter. Never treat this bound as quota.
+export const COURSEWORK_IMPORT_BYTES = 64 * 1024 * 1024;
+// Preserve exact UTF-8 length without a second full-size encoded allocation
+// when exporting an archive larger than the bounded import envelope.
+function utf8Bytes(text) {
+  if (text.length <= 1024 * 1024) return new TextEncoder().encode(text).byteLength;
+  if (/^[\x00-\x7F]*$/.test(text)) return text.length;
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c <= 0x7f) bytes++;
+    else if (c <= 0x7ff) bytes += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length && text.charCodeAt(i + 1) >= 0xdc00 && text.charCodeAt(i + 1) <= 0xdfff) { bytes += 4; i++; }
+    else bytes += 3;
+  }
+  return bytes;
+}
+
+export function prepareCourseworkBackup(projects) {
+  const json = JSON.stringify(createCourseworkBackup(projects));
+  const bytes = utf8Bytes(json);
+  return { json, bytes, restoreSupported: bytes <= COURSEWORK_IMPORT_BYTES };
+}
+
+export function parseCourseworkBackupText(text) {
+  if (typeof text !== "string") return { status: "INVALID" };
+  // UTF-8 bytes are never fewer than the JS UTF-16 code units here.
+  if (text.length > COURSEWORK_IMPORT_BYTES || utf8Bytes(text) > COURSEWORK_IMPORT_BYTES) return { status: "TOO_LARGE" };
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { return { status: "INVALID" }; }
+  const projects = parseCourseworkBackup(parsed);
+  if (!projects) return { status: "INVALID" };
+  return { status: "OK", projects };
+}

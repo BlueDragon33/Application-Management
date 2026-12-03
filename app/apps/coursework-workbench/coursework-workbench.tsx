@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import styles from "./coursework-workbench.module.css";
-import { createCourseworkBackup, parseCourseworkBackup, validateCourseworkProjects, daysUntilDeadline, type Coursework, type CourseworkStage } from "./coursework-domain.mjs";
+import { COURSEWORK_IMPORT_BYTES, prepareCourseworkBackup, parseCourseworkBackupText, daysUntilDeadline, type Coursework, type CourseworkStage } from "./coursework-domain.mjs";
+import { CourseworkConflict, readCoursework, writeCoursework, type Snapshot } from "./coursework-store";
 
 type StageStatus = "todo" | "doing" | "evidence";
 const workTypes = [
@@ -27,48 +28,100 @@ const statuses: {value: StageStatus; label: string}[] = [
   { value: "todo", label: "Chưa làm" }, { value: "doing", label: "Đang làm" }, { value: "evidence", label: "Có minh chứng" },
 ];
 function exportJson(data: Coursework[]) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(createCourseworkBackup(data), null, 2)], {type:"application/json"}));
+  const backup = prepareCourseworkBackup(data);
+  if (!backup.restoreSupported) throw new Error("Coursework backup exceeds format limits");
+  const url = URL.createObjectURL(new Blob([backup.json], {type:"application/json"}));
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = "bauman-coursework-v1.json";
   document.body.appendChild(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export default function CourseworkWorkbench({ user }: { user: { email: string; displayName: string } }) {
   const storageKey = "application-management:coursework-workbench:v1:" + encodeURIComponent(user.email.trim().toLowerCase());
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  return <CourseworkAccount key={storageKey} storageKey={storageKey} />;
+}
+
+function CourseworkAccount({ storageKey }: { storageKey: string }) {
+  const [loaded, setLoaded] = useState(false);
   const [storageBlocked, setStorageBlocked] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [hasSnapshot, setHasSnapshot] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [projects, setProjects] = useState<Coursework[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [notice, setNotice] = useState("");
   const [guideOpen, setGuideOpen] = useState(false);
   const [draft, setDraft] = useState({title: "", subject: "", kind: "coursework", dueDate: ""});
+  const lifetime = useRef<AbortController | null>(null);
+  const snapshot = useRef<Snapshot | null>(null);
+  const scheduled = useRef<Coursework[] | null>(null);
+  const writes = useRef<Promise<void>>(Promise.resolve());
+  const pendingWrites = useRef(0);
+  const writeBlocked = useRef(false);
+  const busy = useRef(false);
+
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
-    setStorageBlocked(false);
-    setNotice("");
-    setSelectedId("");
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      const parsed = raw ? validateCourseworkProjects(JSON.parse(raw) as unknown) : [];
-      setProjects(parsed ?? []);
-      if (raw && !parsed) { setStorageBlocked(true); setNotice("Bản dữ liệu hiện tại không hợp lệ, chưa ghi đè bản cũ."); }
-    } catch { setProjects([]); setStorageBlocked(true); setNotice("Không đọc được dữ liệu localStorage, chưa ghi đè bản cũ."); }
-    // Storage writes never run against an account different from the hydrated one.
-    setLoadedKey(storageKey);
-  }, [storageKey]);
-  useEffect(() => {
-    if (loadedKey !== storageKey || storageBlocked) return;
-    try { window.localStorage.setItem(storageKey, JSON.stringify(projects)); }
-    catch { setStorageBlocked(true); setNotice("Không thể lưu trên thiết bị, hãy xuất JSON."); }
-  }, [projects, loadedKey, storageBlocked, storageKey]);
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.storageArea === window.localStorage && (event.key === storageKey || event.key === null)) {
+    const signal = lifetime.current!.signal;
+    readCoursework(storageKey).then(
+      (stored) => {
+        if (signal.aborted) return;
+        snapshot.current = stored;
+        scheduled.current = stored.projects;
+        setProjects(stored.projects);
+        setHasSnapshot(true);
+        setLoaded(true);
+      },
+      () => {
+        if (signal.aborted) return;
+        writeBlocked.current = true;
         setStorageBlocked(true);
-        setNotice("Danh sách bài tập đã thay đổi ở tab khác. Đã khóa ghi để tránh xung đột. Hãy xuất JSON trước khi tải lại.");
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+        setNotice("Không đọc được dữ liệu hiện có. Đã khóa ghi, bản cũ không bị thay đổi. Hãy tải lại trước khi thử khôi phục.");
+        setLoaded(true);
+      },
+    );
   }, [storageKey]);
+
+  useLayoutEffect(() => {
+    if (!loaded || !snapshot.current || scheduled.current === projects || writeBlocked.current) return;
+    scheduled.current = projects;
+    const signal = lifetime.current!.signal;
+    pendingWrites.current++;
+    setSaving(true);
+    writes.current = writes.current.then(async () => {
+      try {
+        if (signal.aborted || writeBlocked.current || !snapshot.current) return;
+        snapshot.current = await writeCoursework(storageKey, snapshot.current, projects, signal);
+      } catch (error) {
+        if (signal.aborted) return;
+        writeBlocked.current = true;
+        setStorageBlocked(true);
+        setNotice(error instanceof CourseworkConflict
+          ? "Dữ liệu đã thay đổi ở tab khác. Bản đã lưu không bị ghi đè. Hãy xuất phần đang sửa trước khi tải lại."
+          : "Không lưu được dữ liệu mới trên thiết bị. Bản đã lưu vẫn nguyên. Hãy xuất JSON trước khi tải lại.");
+      } finally {
+        if (--pendingWrites.current === 0 && !signal.aborted) setSaving(false);
+      }
+    });
+  }, [loaded, projects, storageKey]);
+
+  useEffect(() => {
+    const protectPending = (event: BeforeUnloadEvent) => {
+      if (!pendingWrites.current && !busy.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", protectPending);
+    return () => window.removeEventListener("beforeunload", protectPending);
+  }, []);
+
+  function downloadBackup() {
+    try { exportJson(projects); }
+    catch { setNotice("Không tạo được bản sao lưu. Dữ liệu hiện tại không bị thay đổi."); }
+  }
   const selected = useMemo(() => projects.find((p) => p.id === selectedId) ?? projects[0] ?? null, [projects, selectedId]);
   const next = selected ? steps.find((s) => selected.stages[s.id]?.status !== "evidence") : null;
   const completed = selected ? steps.filter((s) => selected.stages[s.id]?.status === "evidence").length : 0;
@@ -81,6 +134,7 @@ export default function CourseworkWorkbench({ user }: { user: { email: string; d
   }
   function addProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy.current || !snapshot.current) return;
     if (projects.length >= 100) { setNotice("Đã đạt giới hạn 100 bài tập trên thiết bị. Hãy sao lưu và lưu trữ bớt trước khi tạo mới."); return; }
     const title = draft.title.trim(), subject = draft.subject.trim();
     if (!title || !subject) { setNotice("Cần có tên bài và môn học."); return; }
@@ -90,7 +144,7 @@ export default function CourseworkWorkbench({ user }: { user: { email: string; d
     setProjects((old) => [...old, created]); setSelectedId(id); setDraft({title: "",subject: "",kind: "coursework",dueDate: ""}); setNotice("");
   }
   function updateProject(patch: Partial<Coursework>) {
-    if (!selected) return;
+    if (!selected || busy.current) return;
     setProjects((old) => old.map((p) => p.id === selected.id ? { ...p, ...patch } : p));
   }
   function updateStage(id: string, key: keyof CourseworkStage, value: string) {
@@ -102,23 +156,61 @@ export default function CourseworkWorkbench({ user }: { user: { email: string; d
     updateProject({ stages: { ...selected.stages, [id]: patch } });
   }
   function removeProject() {
-    if (!selected || !window.confirm("Xóa bài '" + selected.title + "' khỏi thiết bị này? Xuất sao lưu nếu cần.")) return;
-    setProjects((old) => old.filter((p) => p.id !== selected.id)); setSelectedId(""); setNotice("Đã xóa khỏi bộ nhớ ứng dụng.");
+    if (!selected || busy.current || !window.confirm("Xóa bài '" + selected.title + "' khỏi thiết bị này? Xuất sao lưu nếu cần.")) return;
+    setProjects((old) => old.filter((p) => p.id !== selected.id)); setSelectedId(""); setNotice("");
   }
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
-    if (file.size > 1024 * 1024) { setNotice("Từ chối file lớn hơn 1 MB."); return; }
+    const file = event.target.files?.[0]; event.target.value = "";
+    if (!file || busy.current || !snapshot.current) return;
+    if (file.size > COURSEWORK_IMPORT_BYTES) {
+      setNotice("Tệp vượt giới hạn đọc bản sao lưu v1; hãy giữ tệp gốc. Dữ liệu hiện tại không bị thay đổi.");
+      return;
+    }
+    const signal = lifetime.current!.signal;
+    busy.current = true;
+    setRestoring(true);
+    setNotice("");
     try {
-      const parsed = JSON.parse(await file.text()) as unknown;
-      const list = parseCourseworkBackup(parsed);
-      if (!list) throw new Error("Invalid coursework backup");
-      if (window.confirm("Thay thế toàn bộ danh sách bài tập trên thiết bị bằng bản sao lưu?")) {
-        setStorageBlocked(false); setProjects(list); setSelectedId(""); setNotice("Đã khôi phục dữ liệu cục bộ. Không có đồng bộ server.");
+      await writes.current;
+      if (signal.aborted || !snapshot.current) return;
+      if (writeBlocked.current) {
+        setNotice("Đã khóa ghi. Hãy xuất phần đang sửa và tải lại trước khi khôi phục.");
+        return;
       }
-    } catch { setNotice("File JSON không đúng cấu trúc Coursework Workbench v1."); }
+      const previous = snapshot.current;
+      const parsed = parseCourseworkBackupText(await file.text());
+      if (signal.aborted) return;
+      if (parsed.status !== "OK") {
+        setNotice("Tệp vượt giới hạn hoặc không đúng cấu trúc Coursework Workbench v1. Dữ liệu hiện tại không bị thay đổi.");
+        return;
+      }
+      if (!window.confirm("Thay thế toàn bộ danh sách bài tập trên thiết bị bằng bản sao lưu?")) return;
+      signal.throwIfAborted();
+      try {
+        snapshot.current = await writeCoursework(storageKey, previous, parsed.projects, signal);
+      } catch (error) {
+        if (!signal.aborted) {
+          const conflict = error instanceof CourseworkConflict;
+          if (conflict) { writeBlocked.current = true; setStorageBlocked(true); }
+          setNotice(conflict
+            ? "Dữ liệu đã thay đổi ở tab khác. Không ghi đè bản đã lưu. Hãy tải lại rồi thử lại."
+            : "Không lưu được bản khôi phục trên thiết bị. Bản đã lưu vẫn nguyên; hãy giữ tệp gốc.");
+        }
+        return;
+      }
+      if (signal.aborted) return;
+      scheduled.current = parsed.projects;
+      setProjects(parsed.projects);
+      setSelectedId("");
+      setNotice("Đã lưu bản khôi phục trên thiết bị. Không có đồng bộ server.");
+    } catch {
+      if (!signal.aborted) setNotice("Không đọc được tệp sao lưu. Dữ liệu hiện tại không bị thay đổi.");
+    } finally {
+      if (!signal.aborted) { busy.current = false; setRestoring(false); }
+    }
   }
   const daysLeft = selected ? daysUntilDeadline(selected.dueDate) : null;
-  if (loadedKey !== storageKey) return <main className={styles.shell} role="status">Đang tải bài tập của tài khoản hiện tại…</main>;
+  if (!loaded) return <main className={styles.shell} role="status">Đang tải bài tập của tài khoản hiện tại…</main>;
   return <main className={styles.shell}>
     <nav className={styles.nav} aria-label="Academic navigation"><Link href="/">← Application Management</Link><Link href="/tools/study-plan">Kế hoạch học</Link><Link href="/tools/thesis-planner">Thesis Planner</Link></nav>
     <header className={styles.hero}><span className={styles.tag}>ỨNG DỤNG RIÊNG · LOCAL-FIRST · P0</span><h1>Coursework Workbench · Курсовая работа</h1><p>Quản lý bài tập lớn, đồ án và báo cáo theo từng môn; mỗi bài có tiến độ, hạn nộp và minh chứng riêng. Chưa tạo lõi học thuật dùng chung.</p></header>
@@ -145,7 +237,7 @@ export default function CourseworkWorkbench({ user }: { user: { email: string; d
           <label><span className={styles.label}>Hạn nộp</span><input className={styles.field} type="date" value={draft.dueDate} onChange={(e) => setDraft((old) => ({...old,dueDate:e.target.value}))}/></label>
           <button className={styles.button} type="submit">+ Tạo bài tập</button>
         </form></section>
-        <section className={styles.panel}><h2>Sao lưu riêng biệt</h2><p className={styles.note}>Dữ liệu cục bộ không mã hóa và không đồng bộ giữa thiết bị. Không lưu bí mật trong ghi chú. Xuất JSON để chuyển máy; nhập JSON thay thế danh sách hiện tại.</p><div className={styles.actions}><button className={styles.button} type="button" onClick={() => exportJson(projects)}>Xuất JSON</button><label className={styles.button + " " + styles.secondary + " " + styles.uploadLabel}>Nhập JSON<input className={styles.uploadInput} type="file" aria-label="Chọn tệp JSON để khôi phục bài tập lớn" accept=".json,application/json" onChange={importFile}/></label></div></section>
+        <section className={styles.panel}><h2>Sao lưu riêng biệt</h2><p className={styles.note}>Dữ liệu cục bộ không mã hóa và không đồng bộ giữa thiết bị. Không lưu bí mật trong ghi chú. Xuất JSON để chuyển máy; nhập JSON thay thế danh sách hiện tại.</p><div className={styles.actions}><button className={styles.button} type="button" onClick={downloadBackup} disabled={!hasSnapshot || restoring}>Xuất JSON</button><label className={styles.button + " " + styles.secondary + " " + styles.uploadLabel}>Nhập JSON<input className={styles.uploadInput} type="file" disabled={!hasSnapshot || storageBlocked || restoring} aria-label="Chọn tệp JSON để khôi phục bài tập lớn" accept=".json,application/json" onChange={importFile}/></label></div></section>
       </aside>
       <div>
         {!selected ? <section className={styles.panel}><div className={styles.empty}>Chọn hoặc tạo bài tập để mở workspace riêng của môn học.</div></section> : <>
@@ -167,7 +259,7 @@ export default function CourseworkWorkbench({ user }: { user: { email: string; d
             </article>; })}
           </section>
         </>}
-        <section className={styles.panel} id="coursework-submission-review" tabIndex={-1}><p className={styles.alert}>Đây là công cụ theo dõi công việc. “Có minh chứng” do bạn tự ghi, không chứng minh rằng bài đã đúng, đủ nguồn hoặc được giảng viên chấm đạt. Đối chiếu mẫu từng môn và quy tắc AI trực tiếp với giảng viên.</p>{notice ? <p className={styles.note} role="status">{notice}</p> : null}<p className={styles.note}>Trạng thái lưu: {storageBlocked ? "Đã khóa ghi — hãy sao lưu JSON" : "Lưu cục bộ trên thiết bị"} · Không upload file · Không tạo tài khoản/billing/hạ tầng mới.</p></section>
+        <section className={styles.panel} id="coursework-submission-review" tabIndex={-1}><p className={styles.alert}>Đây là công cụ theo dõi công việc. “Có minh chứng” do bạn tự ghi, không chứng minh rằng bài đã đúng, đủ nguồn hoặc được giảng viên chấm đạt. Đối chiếu mẫu từng môn và quy tắc AI trực tiếp với giảng viên.</p>{restoring ? <p className={styles.note} role="status">Đang khôi phục…</p> : null}{notice ? <p className={styles.note} role="status">{notice}</p> : null}<p className={styles.note}>Trạng thái lưu: {storageBlocked ? "Đã khóa ghi — hãy sao lưu JSON" : saving ? "Đang lưu…" : "Lưu cục bộ trên thiết bị"} · Không upload file · Không tạo tài khoản/billing/hạ tầng mới.</p></section>
       </div>
     </div>
   </main>;
