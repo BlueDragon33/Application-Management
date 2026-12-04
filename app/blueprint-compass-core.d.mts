@@ -23,3 +23,8 @@ export function compassAssessment(input: {
 export function normalizeGitHubListing(rows: unknown, kind: "issue" | "pull", limit?: number, repository?: string | null): CompassRow[];
 export function isAllowedRepository(value: unknown, registered: readonly string[]): boolean;
 export function filterCompassProjects<T extends { name: string; repository: string; group: string }>(projects: readonly T[], query: string): T[];
+
+export type CompassDirection = "ONE_ROUND" | "TWO_ROUNDS" | "FINISH_PRODUCT" | "ONE_STEP" | "ONE_PACKAGE" | "UNTIL_REQUIRED_GATE";
+export const compassPolicySource: Readonly<{version:string;revision:string}>;
+export const compassDirectionOptions: readonly Readonly<{id:CompassDirection;label:string;stop:string}>[];
+export function compassPromptDraft(input: {repository:string;head:string|null;request:number;mode:CompassDirection;requirements:string;terminalResult:string}): Readonly<{key:string;text:string}> | null;

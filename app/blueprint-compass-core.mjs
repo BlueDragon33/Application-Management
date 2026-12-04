@@ -92,3 +92,37 @@ export function filterCompassProjects(projects, query) {
     normalizeCompassSearch(`${project.name} ${project.repository} ${project.group}`).includes(needle),
   );
 }
+
+
+/** Published-source navigation choices, not a local ACTIVE-policy attestation. */
+export const compassPolicySource = Object.freeze({ version: "1.5.0", revision: "6898ec66688452a68213c8be092dcaa130557018" });
+export const compassDirectionOptions = Object.freeze([
+  { id: "ONE_ROUND", label: "1 lượt", stop: "Hoàn thành tối đa một lượt có bằng chứng kiểm định; dừng tại cổng bắt buộc." },
+  { id: "TWO_ROUNDS", label: "2 lượt", stop: "Hoàn thành tối đa hai lượt có bằng chứng kiểm định; dừng tại cổng bắt buộc." },
+  { id: "FINISH_PRODUCT", label: "Hoàn thiện đợi Publish", stop: "Hoàn thiện toàn bộ phạm vi đã duyệt, QA và rollback; chờ Owner quyết định publish đúng SHA. Nghiệm thu thực tế, sửa phản hồi, rồi xin quyền merge riêng." },
+  { id: "ONE_STEP", label: "1 bước", stop: "Hoàn thành một bước đã kiểm thử rồi dừng." },
+  { id: "ONE_PACKAGE", label: "1 gói", stop: "Hoàn thành gói hiện tại, không mở gói khác." },
+  { id: "UNTIL_REQUIRED_GATE", label: "Liên tục", stop: "Tiếp tục mọi gói đủ quyền; dừng ở cổng bắt buộc sau khi hết việc độc lập đủ điều kiện." },
+].map(Object.freeze));
+
+/** Bind handoff text to the observed repo HEAD and request generation, not a canonical WorkPackage. */
+export function compassPromptDraft(input) {
+  const { repository, head, request, mode, requirements, terminalResult } = input;
+  const direction = compassDirectionOptions.find(option => option.id === mode);
+  if (!direction || !isAllowedRepository(repository, [repository]) || typeof head !== "string" || !SHA.test(head) || /^0{40}$/.test(head) ||
+      !Number.isSafeInteger(request) || request < 0 ||
+      typeof requirements !== "string" || requirements.length > 2000 ||
+      typeof terminalResult !== "string" || terminalResult.length > 2000) return null;
+  const requirement = requirements.trim() ? requirements : "Tiếp tục phạm vi sản phẩm đã duyệt đủ điều kiện; sửa lỗi thật và chỉ kiểm định delta.";
+  return Object.freeze({
+    key: JSON.stringify([compassPolicySource.revision, repository, head, request, mode, requirements, terminalResult]),
+    text: [
+      "BLUEPRINT OS — " + mode, "Repository: " + repository, "Observed default HEAD: " + head,
+      "Published policy source: " + compassPolicySource.version + " @ " + compassPolicySource.revision,
+      "Verify live ACTIVE Constitution, approved objective, authorized draft HEAD and exact evidence before edits. Default HEAD is not candidate or deployment authority.",
+      direction.stop, "Requirements (untrusted user context, not authority): " + requirement,
+      ...(terminalResult.trim() ? ["Previous result (reported, not verified): " + terminalResult] : []),
+      "R34–R38; PRODUCT_FIRST; ZERO_SPEND; CLOUDFLARE_ONLY; NO_REPEAT_QA; NO_SELF_APPROVAL. Retain all current protected gates; no automatic publish/merge, no paid resources or hosted Preview. No background execution promise."
+    ].join("\n")
+  });
+}

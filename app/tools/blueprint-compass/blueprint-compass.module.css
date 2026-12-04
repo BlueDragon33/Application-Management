@@ -129,3 +129,6 @@
 .directionButtons{display:flex;flex-wrap:wrap;gap:8px}.directionButtons button,.directionSelect{min-height:44px;border:1px solid #8fcab6;border-radius:8px;padding:8px 12px;background:#183a30;color:#e6fff4;font:inherit;cursor:pointer}
 .directionButtons button[aria-pressed="true"]{border-color:#ffe49a;background:#39472d;color:#fff3c0;font-weight:700}.directionButtons button:focus-visible,.directionPanel a:focus-visible,.directionPanel textarea:focus-visible,.directionSelect:focus-visible{outline:3px solid #ffe49a;outline-offset:2px}
 .directionPanel label{display:block;font-size:13px;margin:10px 0 5px}.directionPanel textarea{box-sizing:border-box;display:block;width:100%;min-width:0;background:#081b14;color:#e6f6ef;border:1px solid #8fcab6;border-radius:8px;padding:10px;font:13px/1.5 system-ui,sans-serif;resize:vertical}.directionSelect{margin-top:8px}
+
+.directionButtons button:disabled,.directionSelect:disabled{opacity:.55;cursor:not-allowed}
+.directionPanel details{margin:8px 0}.directionPanel summary{cursor:pointer;padding:8px 0}

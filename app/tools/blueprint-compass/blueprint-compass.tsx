@@ -4,30 +4,27 @@ import { useEffect, useMemo, useState } from "react";
 import styles from "./blueprint-compass.module.css";
 import BlueprintNeuralOverview from "./blueprint-neural-overview";
 import HubGraphContractAdmission from "./hub-graph-contract-admission";
-import { filterCompassProjects } from "../../blueprint-compass-core.mjs";
+import { filterCompassProjects, compassPolicySource, compassDirectionOptions, compassPromptDraft, type CompassDirection } from "../../blueprint-compass-core.mjs";
 
 type Project = { id: string; name: string; repository: string; group: string; state: string; summary: string };
 type Row = { number: number; title: string; url: string; draft: boolean; headSha: string | null; labels: string[] };
 type Verdict = { status: string; title: string; description: string; nextStep: string; qaPassed: false; productionAuthorized: false };
 type Snapshot = { ok: boolean; repository: string; checkedAt?: string; head?: string | null; branch?: string; pullRequests?: Row[]; issues?: Row[]; verdict: Verdict; error?: string; limitations?: string; evidenceClass?: string; canonicalGateVerified?: false; humanReviewVerified?: false };
 
-// Read-only presentation of the pinned Hub successor proposal. No local policy authority.
-const directionOptions = [
-  { id: "ONE_STEP", label: "1 bước", stop: "Hoàn thành một bước đã kiểm thử rồi dừng." },
-  { id: "ONE_PACKAGE", label: "1 gói", stop: "Hoàn thành gói hiện tại, không mở gói khác." },
-  { id: "UNTIL_REQUIRED_GATE", label: "Liên tục", stop: "Tiếp tục mọi gói đủ quyền; dừng ở cổng bắt buộc sau khi hết việc độc lập đủ điều kiện." },
-  { id: "FINISH_PRODUCT", label: "Hoàn thiện sản phẩm", stop: "Hoàn thiện toàn bộ phạm vi sản phẩm, QA và rollback; chờ Owner quyết định publish đúng SHA. Nghiệm thu thực tế, sửa phản hồi, rồi xin quyền merge riêng." },
-] as const;
-const proposalRevision = "af9af58c1a4bb05f2b8bd9e8c63a5e89eacfbf9f";
 export default function BlueprintCompass({ projects }: { projects: Project[] }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [direction, setDirection] = useState<(typeof directionOptions)[number]["id"]>("UNTIL_REQUIRED_GATE");
-  const selectedDirection = directionOptions.find(option => option.id === direction)!;
+  const [direction, setDirection] = useState<CompassDirection>("FINISH_PRODUCT");
+  const selectedDirection = compassDirectionOptions.find(option => option.id === direction)!;
+  const [requirements, setRequirements] = useState("");
+  const [terminalResult, setTerminalResult] = useState("");
+  const [generated, setGenerated] = useState<ReturnType<typeof compassPromptDraft>>(null);
+  const [reviewedKey, setReviewedKey] = useState<string | null>(null);
+  const invalidatePrompt = () => { setGenerated(null); setReviewedKey(null); };
   const [selection, setSelection] = useState({ id: projects.find(project => project.id === "software-blueprint-hub")?.id ?? projects[0]?.id ?? "", request: 0 });
   const { id: selected, request: requested } = selection;
-  const setSelected = (id: string) => setSelection(current => current.id === id ? current : { id, request: current.request + 1 });
-  const refresh = () => setSelection(current => ({ ...current, request: current.request + 1 }));
+  const setSelected = (id: string) => { if (id !== selected) { invalidatePrompt(); setRequirements(""); setTerminalResult(""); } setSelection(current => current.id === id ? current : { id, request: current.request + 1 }); };
+  const refresh = () => { invalidatePrompt(); setSelection(current => ({ ...current, request: current.request + 1 })); };
   const [loaded, setLoaded] = useState<{ request: number; snapshot: Snapshot } | null>(null);
   const [unmanaged, setUnmanaged] = useState<Array<{ name: string; repository: string; url: string }>>([]);
   const [catalogStatus, setCatalogStatus] = useState("Đang đối chiếu danh mục công khai…");
@@ -38,9 +35,12 @@ export default function BlueprintCompass({ projects }: { projects: Project[] }) 
   const loading = Boolean(entry && !snapshot);
   const observedHead = snapshot?.ok && typeof snapshot.head === "string" && /^[0-9a-f]{40}$/.test(snapshot.head)
     ? snapshot.head : null;
-  const directionPrompt = entry && observedHead
-    ? `BLUEPRINT OS — ${direction}\nRepository: ${entry.repository}\nObserved default HEAD: ${observedHead}\nVerify live ACTIVE Constitution, approved objective, authorized draft HEAD and exact evidence before edits. Default HEAD is not candidate or deployment authority.\n${selectedDirection.stop}\nFINISH_PRODUCT is proposed in Hub #178, not ACTIVE law. Retain all current protected gates. No routine permission requests, no automatic publish/merge, no paid resources or hosted Preview. No background execution promise.`
-    : "";
+  const currentDraft = entry && observedHead ? compassPromptDraft({
+    repository: entry.repository, head: observedHead, request: requested,
+    mode: direction, requirements, terminalResult,
+  }) : null;
+  const directionPrompt = generated && currentDraft && generated.key === currentDraft.key && generated.text === currentDraft.text ? generated : null;
+  const promptReviewed = directionPrompt !== null && reviewedKey === directionPrompt.key;
   const visible = useMemo(() => filterCompassProjects(projects, query), [projects, query]);
   const matchingProjectIds = query.trim() ? visible.map(project => project.id) : undefined;
 
@@ -131,15 +131,28 @@ export default function BlueprintCompass({ projects }: { projects: Project[] }) 
           {snapshot?.error ? <div role="alert" className={styles.warning}>GitHub chưa xác minh: {snapshot.error}. Không được suy ra PASS.</div> : null}
           <section className={styles.directionPanel} aria-labelledby="compass-direction-heading">
             <h3 id="compass-direction-heading">Định hướng thực hiện</h3>
-            <p>Đề xuất R37/R38 · Chưa phải Hiến pháp ACTIVE. <a href={`https://github.com/BlueDragon33/Software-Blueprint-Hub/blob/${proposalRevision}/projects/blueprint-os/END_TO_END_COMPLETION_PROGRAM.v1.md`} target="_blank" rel="noopener noreferrer">Đọc quy tắc ứng viên</a></p>
+            <p>Nguồn Hiến pháp {compassPolicySource.version} đã công bố · R34–R38. ACTIVE runtime phải được đối chiếu tại Hub. <a href={`https://github.com/BlueDragon33/Software-Blueprint-Hub/blob/${compassPolicySource.revision}/docs/UNIVERSAL-CONSTITUTION.md`} target="_blank" rel="noopener noreferrer">Đọc nguồn đã ghim</a></p>
             <div className={styles.directionButtons} role="group" aria-label="Chọn định hướng">
-              {directionOptions.map(option => <button type="button" key={option.id} aria-pressed={direction === option.id} onClick={() => setDirection(option.id)}>{option.label}</button>)}
+              {compassDirectionOptions.slice(0, 3).map(option => <button type="button" key={option.id} aria-pressed={direction === option.id} onClick={() => { if (direction !== option.id) invalidatePrompt(); setDirection(option.id); }}>{option.label}</button>)}
             </div>
+            <details><summary>Chế độ tương thích</summary><div className={styles.directionButtons} role="group" aria-label="Chế độ tương thích">
+              {compassDirectionOptions.slice(3).map(option => <button type="button" key={option.id} aria-pressed={direction === option.id} onClick={() => { if (direction !== option.id) invalidatePrompt(); setDirection(option.id); }}>{option.label}</button>)}
+            </div></details>
             <p role="status">{selectedDirection.stop}</p>
+            <label htmlFor="compass-requirements">Yêu cầu bổ sung (tùy chọn)</label>
+            <textarea id="compass-requirements" rows={3} maxLength={2000} value={requirements} onChange={event => { invalidatePrompt(); setRequirements(event.target.value); }} placeholder="Mục tiêu, thay đổi, giới hạn và bằng chứng nghiệm thu"/>
+            <p>Yêu cầu mặc định khi để trống: Tiếp tục phạm vi sản phẩm đã duyệt đủ điều kiện; sửa lỗi thật và chỉ kiểm định delta.</p>
+            <label htmlFor="compass-terminal-result">Kết quả lượt trước (tùy chọn, chưa xác minh)</label>
+            <textarea id="compass-terminal-result" rows={2} maxLength={2000} value={terminalResult} onChange={event => { invalidatePrompt(); setTerminalResult(event.target.value); }}/>
+            <button type="button" className={styles.directionSelect} disabled={!currentDraft} onClick={() => { setReviewedKey(null); setGenerated(currentDraft); }}>Tạo prompt tiếp theo</button>
             {directionPrompt ? <><label htmlFor="compass-direction-prompt">Prompt bàn giao · chỉ đọc, không tự thực thi</label>
-              <textarea id="compass-direction-prompt" rows={6} readOnly value={directionPrompt}/>
-              <button type="button" className={styles.directionSelect} onClick={() => { const field = document.getElementById("compass-direction-prompt"); if (field instanceof HTMLTextAreaElement) { field.focus(); field.select(); } }}>Chọn nội dung để sao chép</button>
-            </> : <p>UNVERIFIED — cần đọc lại GitHub trước khi tạo prompt có nguồn.</p>}
+              <textarea id="compass-direction-prompt" rows={8} readOnly value={directionPrompt.text}/>
+            </> : <p>{currentDraft ? "Tạo prompt để xem và duyệt nội dung hiện tại." : "UNVERIFIED — cần đọc lại GitHub trước khi tạo prompt có nguồn."}</p>}
+            <div className={styles.directionButtons}>
+              <button type="button" disabled={!directionPrompt} aria-pressed={promptReviewed} onClick={() => { if (directionPrompt) setReviewedKey(directionPrompt.key); }}>Duyệt prompt</button>
+              <button type="button" disabled={!promptReviewed} onClick={() => { if (!promptReviewed) return; const field = document.getElementById("compass-direction-prompt"); if (field instanceof HTMLTextAreaElement) { field.focus(); field.select(); } }}>Chọn nội dung để sao chép</button>
+            </div>
+            <p>Chỉ duyệt nội dung bàn giao tại máy này, không cấp quyền Agent, nghiệm thu hoặc Publish. Không có transport tự thực thi; sao chép vào phiên làm việc được phép.</p>
           </section>
           <div className={styles.columns}><section><h3>Pull Requests mở (tối đa 20)</h3>{snapshot?.pullRequests?.map(pr=><a key={pr.number} href={pr.url} target="_blank" rel="noopener noreferrer">#{pr.number} {pr.title}{pr.draft ? " · Draft" : ""} · HEAD {pr.headSha?.slice(0, 12) ?? "UNVERIFIED"}</a>)}{snapshot?.ok && !snapshot.pullRequests?.length ? <p>Chưa thấy PR mở trong trang dữ liệu đã tải.</p> : null}</section><section><h3>Issues mở (tối đa 20)</h3>{snapshot?.issues?.map(issue=><a key={issue.number} href={issue.url} target="_blank" rel="noopener noreferrer">#{issue.number} {issue.title}</a>)}{snapshot?.ok && !snapshot.issues?.length ? <p>Chưa thấy Issue mở trong trang dữ liệu đã tải.</p> : null}</section></div>
           <footer className={styles.footer}><a href={`https://github.com/${entry.repository}`} target="_blank" rel="noopener noreferrer">Mở repository GitHub</a><p>{snapshot?.checkedAt ? `Đọc lại lúc ${new Date(snapshot.checkedAt).toLocaleString("vi-VN")}. ` : ""}{snapshot?.limitations ?? "Chỉ đọc. Không tự tạo WorkPackage, tự chạy CI, phê duyệt, merge hoặc deploy."}</p></footer>

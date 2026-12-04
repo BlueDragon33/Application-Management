@@ -53,7 +53,7 @@ test("empty, whitespace and no-match queries preserve order and original project
 test("Compass shares one result with list and graph; selection/reset wiring remains separate", () => {
   const ui = read("app/tools/blueprint-compass/blueprint-compass.tsx");
   const graph = read("app/tools/blueprint-compass/blueprint-neural-overview.tsx");
-  assert.ok(ui.includes('import { filterCompassProjects } from "../../blueprint-compass-core.mjs";'));
+  assert.match(ui, /import\s*\{[^}]*\bfilterCompassProjects\b[^}]*\}\s*from\s*"\.\.\/\.\.\/blueprint-compass-core\.mjs";/);
   assert.ok(ui.includes("const visible = useMemo(() => filterCompassProjects(projects, query), [projects, query]);"));
   assert.ok(ui.includes("const matchingProjectIds = query.trim() ? visible.map(project => project.id) : undefined;"));
   assert.ok(ui.includes("visible.map(project => <button"));
