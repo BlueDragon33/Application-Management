@@ -98,7 +98,7 @@ Không chia sẻ database giữa các app chỉ vì đang chạy local.
 
 ## Gate trước khi publish
 
-Chỉ publish khi cả bốn điều kiện đều đạt:
+Chỉ publish khi tất cả điều kiện áp dụng dưới đây đều đạt:
 
 1. GitHub CI xanh.
 2. `npm test` local xanh.
