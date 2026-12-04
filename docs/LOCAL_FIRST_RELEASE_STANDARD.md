@@ -2,9 +2,11 @@
 
 ## Mục tiêu
 
-## Constitution 1.3 · Operational Sovereignty
+## Constitution 1.5 · Operational Sovereignty
 
-Repository authority: `blueprint-os:universal-century-grade@1.3.0`.
+Repository policy declaration: `blueprint-os:universal-century-grade@1.5.0`.
+
+Published policy source: [`6898ec66688452a68213c8be092dcaa130557018`](https://github.com/BlueDragon33/Software-Blueprint-Hub/blob/6898ec66688452a68213c8be092dcaa130557018/docs/UNIVERSAL-CONSTITUTION.md). This Draft source migration is not canonical adoption, an authenticated ACTIVE readback, Quality Gate acceptance, or publication authority. Existing historical 1.3 evidence remains bound to its original revision.
 
 Machine-readable dependency budget:
 
@@ -13,7 +15,7 @@ Machine-readable dependency budget:
 Application Management must preserve these rules:
 
 - local control-plane operation is the baseline when the required client runtime is locally available;
-- hosted ChatGPT Sites / Cloudflare tracks are publish adapters, not automatic canonical owners;
+- Cloudflare is the designated target for new authorized publication; existing ChatGPT Sites remain legacy compatibility only until a separately authorized migration preserves identity, data, traffic and rollback; neither hosting adapter is a canonical owner;
 - client domain data remains in each client repository/runtime; Central owns only management policy/device-role/audit state;
 - Google Drive may be used only for optional sanitized/encrypted backup or export;
 - Google Sheets may be used only for low-risk reporting/catalog projections;
@@ -28,7 +30,7 @@ Giảm vòng lặp tốn quota/credit bằng cách tách ba môi trường rõ r
 
 1. **GitHub** = nguồn mã chuẩn.
 2. **Local PC** = nơi review giao diện, chạy full-stack local và sửa lỗi nhanh.
-3. **Hosted production** (`chatgpt.site` hoặc Cloudflare) = chỉ cập nhật sau khi local + CI đã đạt.
+3. **Hosted production** (Cloudflare for new authorized releases) = only after applicable local/isolated QA, exact artifact/revision, rollback and explicit separate release authority. Existing hosted traffic is not changed by this policy declaration.
 
 Không publish chỉ để xem CSS/UI đã đổi hay chưa.
 
@@ -39,15 +41,15 @@ Không publish chỉ để xem CSS/UI đã đổi hay chưa.
 - Tạo branch trên GitHub.
 - Sửa code.
 - Chạy test/CI.
-- Chỉ merge `main` khi gate xanh.
+- Chỉ merge `main` khi gate đúng SHA đã đạt và có quyền merge riêng. Không tự chuyển quy trình phát hành main-first sang publish-before-merge; chỉ dùng thứ tự được workflow hiện hữu cho phép.
 
 ### B. Review local trên Windows
 
-Sau khi merge:
+Trên checkout riêng của ứng viên đúng SHA, không cần merge để kiểm tra:
 
 1. Mở GitHub Desktop.
 2. Chọn `BlueDragon33/Application-Management`.
-3. `Fetch origin` → `Pull origin`.
+3. Fetch và checkout nhánh ứng viên; đối chiếu exact HEAD, giữ worktree sạch.
 4. Nhấp đúp `RUN_LOCAL.bat`.
 5. Trình duyệt mở `http://127.0.0.1:3000`.
 6. Review UI và logic local.
@@ -102,26 +104,15 @@ Chỉ publish khi cả bốn điều kiện đều đạt:
 2. `npm test` local xanh.
 3. UI/logic local được review đạt.
 4. Hosted settings/secrets đã được xác minh cho đúng môi trường.
+5. Exact artifact/revision, rollback, scoped Owner publication decision, and applicable protected gates are verified separately. User acceptance after deployment and separate main merge authority remain distinct.
 
 Sau publish chỉ chạy smoke test production, không dùng production như môi trường thiết kế.
 
-## Cloudflare track
+## Cloudflare track — R34 / R37
 
-Cloudflare là một deployment track riêng, không thay đổi ownership của các client.
+Cloudflare is the designated new release target; it does not change client ownership. Use existing authorized local, offline or isolated zero-cost CI for engineering and mandatory runtime/security/data tests. A hosted Preview is not required merely to inspect UI or satisfy engineering QA. Existing Preview and legacy deployment routes remain unchanged until a separately authorized migration verifies equivalent controls and rollback; do not delete data, secrets, deployments or alter traffic implicitly.
 
-Giai đoạn chuẩn:
-
-1. Local-first ổn định.
-2. Tạo **preview D1 riêng** trên Cloudflare.
-3. Tạo Worker preview từ `wrangler.cloudflare.example.jsonc`.
-4. Đặt Cloudflare Access phía trước Worker.
-5. Triển khai adapter xác thực Cloudflare Access và kiểm tra JWT/AUD trước khi coi Cloudflare là môi trường quản trị hợp lệ.
-6. Cấu hình secrets qua Wrangler/Dashboard, không commit vào Git.
-7. Deploy preview.
-8. Smoke test bridge/client contracts.
-9. Chỉ sau đó mới cân nhắc custom domain/production Cloudflare.
-
-Không dùng `LOCAL_DEV_AUTH` trên Cloudflare.
+Before a new production release, verify exact artifact/revision, current scoped authority, applicable gates, authenticated Cloudflare Access/identity boundaries, D1 isolation, client bridge behavior and rollback. Existing protected release order remains in force. If hosted Preview is separately authorized and genuinely required, preserve Access, isolated D1 and existing expiry/rollback safeguards. No new paid resource or provider. Never use `LOCAL_DEV_AUTH` on Cloudflare. Do not equate this document or a source check with canonical adoption.
 
 ## Credit/quota principle
 
