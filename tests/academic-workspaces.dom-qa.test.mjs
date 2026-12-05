@@ -72,7 +72,7 @@ function loadComponent(relative, domain, domainImport, otherImports = {}) {
   });
   const errors = (compiled.diagnostics ?? []).filter(d => d.category === ts.DiagnosticCategory.Error);
   assert.equal(errors.length, 0, "TSX transpile errors");
-  const module = { exports: {} };
+  const compiledComponent = { exports: {} };
   const fakeRequire = (name) => {
     if (name === "react") return require("react");
     if (name === "react/jsx-runtime") return require("react/jsx-runtime");
@@ -83,9 +83,9 @@ function loadComponent(relative, domain, domainImport, otherImports = {}) {
     throw new Error("Unexpected dependency in DOM QA: " + name);
   };
   const evaluate = new Function("require", "module", "exports", compiled.outputText);
-  evaluate(fakeRequire, module, module.exports);
-  assert.equal(typeof module.exports.default, "function");
-  return module.exports.default;
+  evaluate(fakeRequire, compiledComponent, compiledComponent.exports);
+  assert.equal(typeof compiledComponent.exports.default, "function");
+  return compiledComponent.exports.default;
 }
 
 const ThesisPlanner = loadComponent(
@@ -198,6 +198,32 @@ test("Thesis valid JSON restoration updates the UI and persists the recovered re
     assert.equal(result.steps.scope.progress, "evidence");
     assert.ok([...document.querySelectorAll("input")].some(el => el.value === "Reproducible RAG baseline"));
   } finally { await cleanup(); }
+});
+
+test("Thesis account change preserves corrupt saved data and opens only the next account", async () => {
+  window.localStorage.clear();
+  const firstKey = "application-management:thesis-planner:v1:qa%40example.test";
+  const secondKey = "application-management:thesis-planner:v1:second%40example.test";
+  const secondAccount = { email: "second@example.test", displayName: "Second" };
+  window.localStorage.setItem(firstKey, "broken JSON");
+  window.localStorage.setItem(secondKey, JSON.stringify({
+    topic: "Second account thesis", department: "", advisor: "", targetDate: "",
+    problem: "", hypothesis: "", metrics: "", policy: "", steps: {},
+  }));
+  const host = document.getElementById("root");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(React.createElement(ThesisPlanner, { user: account })));
+    assert.match(document.body.textContent, /Khóa ghi/);
+    await act(async () => root.render(React.createElement(ThesisPlanner, { user: secondAccount })));
+    assert.ok([...host.querySelectorAll("input")].some(input => input.value === "Second account thesis"));
+    assert.doesNotMatch(document.body.textContent, /Khóa ghi/);
+    assert.equal(window.localStorage.getItem(firstKey), "broken JSON");
+    assert.equal(JSON.parse(window.localStorage.getItem(secondKey)).topic, "Second account thesis");
+  } finally {
+    await act(async () => root.unmount());
+    host.replaceChildren();
+  }
 });
 
 test("Switching account does not render previous account's coursework in a new account", async () => {

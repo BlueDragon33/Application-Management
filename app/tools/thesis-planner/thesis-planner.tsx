@@ -47,28 +47,49 @@ function exportJson(name: string, value: unknown) {
 }
 export default function ThesisPlanner({ user }: { user: { email: string; displayName: string } }) {
   const storageKey = "application-management:thesis-planner:v1:" + encodeURIComponent(user.email.trim().toLowerCase());
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  return <AccountThesisPlanner key={storageKey} storageKey={storageKey} />;
+}
+
+function AccountThesisPlanner({ storageKey }: { storageKey: string }) {
+  const [loaded, setLoaded] = useState(false);
   const [storageBlocked, setStorageBlocked] = useState(false);
   const [model, setModel] = useState<ThesisState>(emptyState);
   const [notice, setNotice] = useState("");
   const [guideOpen, setGuideOpen] = useState(false);
   useEffect(() => {
-    setStorageBlocked(false);
-    setNotice("");
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      const saved = raw ? validateThesisState(JSON.parse(raw) as unknown) : null;
-      setModel(saved ?? emptyState);
-      if (raw && !saved) { setStorageBlocked(true); setNotice("Dữ liệu cũ không hợp lệ. Chưa ghi đè; hãy kiểm tra bản sao lưu."); }
-    } catch { setModel(emptyState); setStorageBlocked(true); setNotice("Không đọc được bộ nhớ cục bộ. Dữ liệu cũ được giữ nguyên để khôi phục."); }
-    // Writes are allowed only after this exact account's data has been hydrated.
-    setLoadedKey(storageKey);
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const raw = window.localStorage.getItem(storageKey);
+        const saved = raw ? validateThesisState(JSON.parse(raw) as unknown) : null;
+        if (saved) setModel(saved);
+        if (raw && !saved) {
+          setStorageBlocked(true);
+          setNotice("Dữ liệu cũ không hợp lệ. Chưa ghi đè; hãy kiểm tra bản sao lưu.");
+        }
+      } catch {
+        setStorageBlocked(true);
+        setNotice("Không đọc được bộ nhớ cục bộ. Dữ liệu cũ được giữ nguyên để khôi phục.");
+      }
+      setLoaded(true);
+    });
+    return () => { active = false; };
   }, [storageKey]);
   useEffect(() => {
-    if (loadedKey !== storageKey || storageBlocked) return;
-    try { window.localStorage.setItem(storageKey, JSON.stringify(model)); }
-    catch { setStorageBlocked(true); setNotice("Không lưu được dữ liệu trên thiết bị. Hãy xuất JSON ngay."); }
-  }, [model, loadedKey, storageBlocked, storageKey]);
+    if (!loaded || storageBlocked) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(model));
+      } catch {
+        setStorageBlocked(true);
+        setNotice("Không lưu được dữ liệu trên thiết bị. Hãy xuất JSON ngay.");
+      }
+    });
+    return () => { active = false; };
+  }, [model, loaded, storageBlocked, storageKey]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.storageArea === window.localStorage && (event.key === storageKey || event.key === null)) {
@@ -111,7 +132,7 @@ export default function ThesisPlanner({ user }: { user: { email: string; display
       if (window.confirm("Thay thế kế hoạch luận văn trên thiết bị bằng file vừa chọn?")) { setStorageBlocked(false); setModel(parsed); setNotice("Đã nhập bản sao lưu, chưa có đồng bộ đám mây."); }
     } catch { setNotice("File JSON không đúng định dạng Thesis Planner v1."); }
   }
-  if (loadedKey !== storageKey) return <main className={styles.shell} role="status">Đang tải kế hoạch của tài khoản hiện tại…</main>;
+  if (!loaded) return <main className={styles.shell} role="status">Đang tải kế hoạch của tài khoản hiện tại…</main>;
   return <main className={styles.shell}>
     <nav className={styles.nav} aria-label="Academic navigation"><Link href="/">← Application Management</Link><Link href="/tools/study-plan">Kế hoạch học tập</Link><Link href="/apps/coursework-workbench">Ứng dụng bài tập lớn</Link></nav>
     <header className={styles.hero}><span className={styles.badge}>LOCAL-FIRST · DỰ THẢO NGHIÊN CỨU</span><h1>Thesis Planner · Luận văn Bauman</h1><p>Quản lý quá trình nghiên cứu trong 4 học kỳ: mục tiêu, bằng chứng và việc tiếp theo. Mẫu tham khảo, không thay quy định кафедра hoặc phê duyệt của giảng viên.</p></header>
