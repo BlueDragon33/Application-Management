@@ -51,7 +51,7 @@ export default function ThesisPlanner({ user }: { user: { email: string; display
 }
 
 function AccountThesisPlanner({ storageKey }: { storageKey: string }) {
-  const [loaded, setLoaded] = useState(false);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [storageBlocked, setStorageBlocked] = useState(false);
   const [model, setModel] = useState<ThesisState>(emptyState);
   const [notice, setNotice] = useState("");
@@ -72,12 +72,12 @@ function AccountThesisPlanner({ storageKey }: { storageKey: string }) {
         setStorageBlocked(true);
         setNotice("Không đọc được bộ nhớ cục bộ. Dữ liệu cũ được giữ nguyên để khôi phục.");
       }
-      setLoaded(true);
+      setLoadedKey(storageKey);
     });
     return () => { active = false; };
   }, [storageKey]);
   useEffect(() => {
-    if (!loaded || storageBlocked) return;
+    if (loadedKey !== storageKey || storageBlocked) return;
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
@@ -89,7 +89,7 @@ function AccountThesisPlanner({ storageKey }: { storageKey: string }) {
       }
     });
     return () => { active = false; };
-  }, [model, loaded, storageBlocked, storageKey]);
+  }, [model, loadedKey, storageBlocked, storageKey]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.storageArea === window.localStorage && (event.key === storageKey || event.key === null)) {
@@ -132,7 +132,7 @@ function AccountThesisPlanner({ storageKey }: { storageKey: string }) {
       if (window.confirm("Thay thế kế hoạch luận văn trên thiết bị bằng file vừa chọn?")) { setStorageBlocked(false); setModel(parsed); setNotice("Đã nhập bản sao lưu, chưa có đồng bộ đám mây."); }
     } catch { setNotice("File JSON không đúng định dạng Thesis Planner v1."); }
   }
-  if (!loaded) return <main className={styles.shell} role="status">Đang tải kế hoạch của tài khoản hiện tại…</main>;
+  if (loadedKey !== storageKey) return <main className={styles.shell} role="status">Đang tải kế hoạch của tài khoản hiện tại…</main>;
   return <main className={styles.shell}>
     <nav className={styles.nav} aria-label="Academic navigation"><Link href="/">← Application Management</Link><Link href="/tools/study-plan">Kế hoạch học tập</Link><Link href="/apps/coursework-workbench">Ứng dụng bài tập lớn</Link></nav>
     <header className={styles.hero}><span className={styles.badge}>LOCAL-FIRST · DỰ THẢO NGHIÊN CỨU</span><h1>Thesis Planner · Luận văn Bauman</h1><p>Quản lý quá trình nghiên cứu trong 4 học kỳ: mục tiêu, bằng chứng và việc tiếp theo. Mẫu tham khảo, không thay quy định кафедра hoặc phê duyệt của giảng viên.</p></header>
