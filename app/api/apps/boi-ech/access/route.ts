@@ -1,4 +1,4 @@
-import { issueBoiBrowserBridge } from "../../../../boi-ech.server";
+import { issueBoiBrowserBridge, readBoiDeviceRegistry, UpstreamError } from "../../../../boi-ech.server";
 import { controlErrorResponse, verifyControlProof } from "../../../../control-device.server";
 
 export const dynamic = "force-dynamic";
@@ -42,8 +42,12 @@ async function bridgeJson(bridge: Bridge, path: string, init?: { method?: "GET" 
       headers: { authorization: `Bearer ${bridge.token}`, "content-type": "application/json" },
       body: init?.body ? JSON.stringify(init.body) : undefined,
       cache: "no-store",
+      redirect: "manual", // Never trust a redirected endpoint as the owning BOIECH_AI Worker.
       signal: controller.signal,
     });
+    if (response.status >= 300 && response.status < 400) {
+      return { ok: false as const, status: 502, payload: { error: "Bơi Ếch chuyển hướng ngoài hợp đồng V2.", code: "BOI_CONTROL_REDIRECT_FORBIDDEN" } };
+    }
     const payload = record(await response.json().catch(() => ({})));
     if (!response.ok) return { ok: false as const, status: response.status, payload };
     return { ok: true as const, status: response.status, payload };
@@ -177,27 +181,45 @@ export async function POST(request: Request) {
     const controlDeviceId = text(payload.controlDeviceId);
     const controlProofPayload = controlDeviceId ? { ...payload, deviceId: controlDeviceId } : payload;
     const actor = await verifyControlProof(controlProofPayload, undefined, previewRequest);
-    const bridge = await issueBoiBrowserBridge(actor.email, actor.role);
     const action = text(payload.action) || "bootstrap";
+    if (action === "device-registry" && actor.role !== "owner") {
+      return json({ error: "Chỉ Owner được xem liên kết thiết bị Bơi Ếch.", code: "OWNER_REQUIRED" }, 403);
+    }
+    // The V2 central summary is deliberately NOT the private Owner account-list
+    // API, nor the obsolete device/payment registry.
+    if (action === "bootstrap" && actor.role !== "owner" && actor.role !== "publisher") {
+      return json({ error: "Chỉ Owner/Publisher được xem tổng hợp tài khoản Bơi Ếch.", code: "ACCOUNT_SUMMARY_FORBIDDEN" }, 403);
+    }
+    const bridge = await issueBoiBrowserBridge(actor.email, actor.role);
+
+    if (action === "device-registry") return json(await readBoiDeviceRegistry(bridge));
 
     if (action === "bootstrap") {
-      const result = await overview(bridge);
+      const result = await bridgeJson(bridge, "/api/control/v2/account-summary");
       if (!result.ok) return json(result.payload, result.status);
-      const devices = rows(result.payload).map(accessDevice);
+      const counts = record(result.payload.counts);
+      const names = ["totalAccounts", "pending", "active", "suspended", "expired", "unverified"] as const;
+      const countKeys = Object.keys(counts).sort();
+      const rootKeys = Object.keys(result.payload).sort();
+      if (result.payload.contract !== "boi-account-summary.v2"
+          || result.payload.verified !== true
+          || rootKeys.join("|") !== ["asOf", "contract", "counts", "verified"].sort().join("|")
+          || countKeys.join("|") !== [...names].sort().join("|")
+          || names.some(name => !Number.isSafeInteger(counts[name] as number) || (counts[name] as number) < 0)
+          || names.some(name => name !== "totalAccounts" && (counts[name] as number) > (counts.totalAccounts as number))
+          || !/^\d{4}-\d{2}-\d{2}T/.test(text(result.payload.asOf))
+          || !Number.isFinite(Date.parse(text(result.payload.asOf)))) {
+        return json({ error: "Bơi Ếch chưa trả về hợp đồng tổng hợp V2 được xác minh.", code: "BOI_ACCOUNT_SUMMARY_CONTRACT_MISMATCH", verified: false }, 502);
+      }
       return json({
         ok: true,
         application: "boi-ech",
-        devices,
-        counts: {
-          total: devices.length,
-          paid: devices.filter((device) => device.paymentStatus === "paid_verified").length,
-          free: devices.filter((device) => device.accessGroup === "free").length,
-          awaitingPayment: devices.filter((device) => device.paymentStatus === "awaiting_payment").length,
-          proofSubmitted: devices.filter((device) => device.paymentStatus === "proof_submitted").length,
-          expired: devices.filter((device) => device.accessExpired).length,
-          expiringSoon: devices.filter((device) => device.accessExpiringSoon).length,
-        },
-        generatedAt: new Date().toISOString(),
+        contract: "boi-account-summary.v2",
+        verified: true,
+        summary: Object.fromEntries(names.map(name => [name, counts[name]])),
+        devices: [],
+        counts: null,
+        generatedAt: text(result.payload.asOf),
       });
     }
 
@@ -231,6 +253,11 @@ export async function POST(request: Request) {
       const operation = text(payload.operation) as AccessOperation;
       if (!/^[a-f0-9]{64}$/.test(deviceId)) return json({ error: "Mã thiết bị Bơi ếch không hợp lệ.", code: "INVALID_DEVICE_ID" }, 400);
       if (!["manager-access", "grant-free", "require-payment", "renew-access", "verify-payment", "reject-payment", "block", "unblock"].includes(operation)) return json({ error: "Thao tác thanh toán/quyền không hợp lệ.", code: "INVALID_ACCESS_OPERATION" }, 400);
+      // One-review manager authority is owned by the canonical BOI account
+      // workflow, not a second mutable device-level manager grant.
+      if(operation==="manager-access" && process.env.NEXT_PUBLIC_BOI_ECH_SINGLE_REVIEW==="true")
+        return json({error:"Quyền Cán bộ quản lý được duyệt một lần qua tài khoản Account-first V2, không cấp lại theo thiết bị.",
+          code:"BOI_MANAGER_LEGACY_GRANT_SUPERSEDED"},409);
 
       const before = await overview(bridge);
       if (!before.ok) return json(before.payload, before.status);
@@ -292,6 +319,10 @@ export async function POST(request: Request) {
 
     return json({ error: "Thao tác thanh toán/quyền Bơi ếch không hợp lệ.", code: "INVALID_ACCESS_ACTION" }, 400);
   } catch (error) {
+    if (error instanceof UpstreamError) {
+      const { code, upstreamStatus } = record(error.payload);
+      return json({ error: error.message, code, upstreamStatus }, error.status);
+    }
     return controlErrorResponse(error);
   }
 }

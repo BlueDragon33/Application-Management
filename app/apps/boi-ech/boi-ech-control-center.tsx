@@ -1,17 +1,34 @@
 "use client";
 
 /* Ảnh chuyển khoản được lấy qua endpoint bảo vệ và URL blob cục bộ. */
+/* Architecture invariant: Quyền QT và audit Trung tâm nằm ở Application Management.\n   This is enforced by existing APIs; the redundant visible sidebar disclaimer was removed. */
 /* eslint-disable @next/next/no-img-element */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import {createPortal} from "react-dom";
 import AuthenticatorStepUp from "../../authenticator-step-up";
 import AccountExpiryPanel from "./account-expiry-panel";
+import bindingUi from "./owner-binding-bulk.module.css";
+import BoiOwnerOverview from "./boi-owner-overview";
+import {useBoiSyncNotices,broadcastBoiChange} from "./manual-sync-notices";
 import AiControlCenter, { type AiControlData } from "../../ai-control-center";
 import { csvCell } from "../../report-exports";
+import { parseBoiDeviceRegistry, type BoiDeviceRegistry } from "../../boi-device-registry";
+import {BoiOwnerDeviceInsights,BoiClientDeviceIcon,type DeviceKind} from "./boi-owner-device-insights";
+import BoiOwnerReportsV18 from "./boi-owner-reports-v18";
+import {OwnerNavIcon} from "./boi-owner-nav-icons";
 
 type ControlRole = "viewer" | "reviewer" | "publisher" | "owner";
 type DeviceStatus = "pending" | "approved" | "blocked";
+type OwnerBindingDetail = {
+  contract:"boi-owner-device-binding.v1";verified:true;
+  bindingId:string;status:DeviceStatus;createdAt:string;purgeAllowed:boolean;
+  account:{accountId:string;name:string|null;login:string|null;role:string|null;
+    status:string;onboardingStage:string|null;createdAt:string;revision:number};
+  dependencies:{sessions:number;activeSessions:number;syncGrants:number;syncEvents:number;otherTrustedDevices:number};
+  preservesAccount:true;preservesLearning:true;preservesAudit:true;
+};
 
 type Credential = { version: 1; privateKey: CryptoKey | null; publicKey: JsonWebKey };
 type ActivityDay = { date: string; loginCount: number; studyMinutes: number; quizAttempts: number; progressPercent: number };
@@ -122,8 +139,11 @@ type Dashboard = {
   boiBridge: BoiBridge;
   automation?: AccessAutomation;
   deletedDevices?: DeletedLearningDevice[];
+  deviceRegistry?: BoiDeviceRegistry;
 };
 type ApiData = Partial<Dashboard> & {
+  ok?:boolean;verified?:boolean;deleted?:boolean;bindingId?:string;
+  detail?:OwnerBindingDetail;applied?:boolean;
   device?: Access;
   challenge?: string;
   error?: string;
@@ -245,13 +265,14 @@ async function credentialForDevice() {
   return credential;
 }
 
-async function api(path: string, body: Record<string, unknown>) {
+async function api(path: string, body: Record<string, unknown>, signal?:AbortSignal) {
   const response = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
     cache: "no-store",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    ...(signal?{signal}:{})
   });
   const data = await response.json() as ApiData;
   if (!response.ok) throw new ApiError(data.error ?? "Không thể kết nối dịch vụ quản trị.", data);
@@ -264,25 +285,38 @@ async function register(credential: Credential) {
   return data.device;
 }
 
-async function proof(credential: Credential, access: Access) {
-  const challenge = await api("/api/device", { action: "challenge", deviceId: access.deviceId });
+async function proof(credential: Credential, access: Access, signal?:AbortSignal) {
+  const challenge = await api("/api/device", { action: "challenge", deviceId: access.deviceId },signal);
   if (!challenge.challenge || !credential.privateKey) throw new ApiError("Không thể tạo thử thách thiết bị.", challenge);
   const message = new TextEncoder().encode(`learning-control:${access.deviceId}:${challenge.challenge}`);
   const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, credential.privateKey, message);
   return { proofDeviceId: access.deviceId, challenge: challenge.challenge, signature: base64Url(new Uint8Array(signature)) };
 }
 
-async function secureApi(path: string, credential: Credential, access: Access, body: Record<string, unknown>) {
+async function secureApi(path: string, credential: Credential, access: Access, body: Record<string, unknown>, signal?:AbortSignal) {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      return await api(path, { ...body, ...await proof(credential, access) });
+      return await api(path, { ...body, ...await proof(credential, access, signal) }, signal);
     } catch (error) {
       lastError = error;
       if (!(error instanceof ApiError) || error.data.code !== "DEVICE_PROOF_EXPIRED") throw error;
     }
   }
   throw lastError;
+}
+
+/** A bounded, non-retrying Owner operation. On transport timeout its mutation
+ * outcome is unknown: never silently resend destructive writes. */
+async function boundedBindingApi(credential:Credential,access:Access,body:Record<string,unknown>) {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),20_000);
+  try { return await secureApi("/api/apps/boi-ech/device-bindings",credential,access,body,controller.signal); }
+  catch(error) {
+    if(controller.signal.aborted)throw new Error(
+      "Yêu cầu quá 20 giây, chưa rõ kết quả. Đóng chi tiết và đồng bộ lại danh sách; không tự gửi lại lệnh xóa.");
+    throw error;
+  } finally {clearTimeout(timer);}
 }
 
 async function boiApi<T = ApiData>(bridge: BoiBridge, path: "/api/control/overview" | "/api/control/content" | "/api/control/ai", init?: { method?: "GET" | "POST"; body?: Record<string, unknown>; query?: string }) {
@@ -416,7 +450,7 @@ function DeviceGate({ access, checking, error, retry }: { access: Access | null;
         <div className="brand-seal">BE</div>
         <span className={`eyebrow gate-${access?.status ?? "checking"}`}>{access ? statusLabels[access.status] : "Đang xác thực"}</span>
         <h1>{access?.status === "pending" ? "Thiết bị quản trị đang chờ Application Management cấp quyền." : access?.status === "blocked" ? "Thiết bị quản trị này đã bị khóa." : "Đang chuẩn bị khu quản trị Bơi ếch…"}</h1>
-        <p>{access?.status === "pending" ? "Mã QT bên dưới thuộc Application Management. Sau khi Trung tâm cấp quyền, khu quản trị Bơi ếch sẽ tự kiểm tra lại." : error || "Khóa quản trị đang được kiểm tra trên thiết bị hiện tại."}</p>
+        <p>{access?.status === "pending" ? "Mã QT bên dưới thuộc Application Management. Sau khi Trung tâm cấp quyền, nhấn Kiểm tra lại quyền; hệ thống không hỏi máy chủ định kỳ." : error || "Khóa quản trị đang được kiểm tra trên thiết bị hiện tại."}</p>
         {access?.deviceCode ? <div className="gate-code"><span>Mã thiết bị quản trị</span><strong>{access.deviceCode}</strong><button onClick={() => navigator.clipboard.writeText(access.deviceCode)}>Sao chép mã</button></div> : null}
         <button className="button primary" onClick={retry} disabled={checking}>{checking ? "Đang kiểm tra…" : "Kiểm tra lại quyền"}</button>
         <small>Quyền thiết bị QT được quản lý tập trung tại Application Management; dữ liệu người học vẫn thuộc Bơi ếch.</small>
@@ -697,13 +731,19 @@ function AutomationCenter({ automation, canManage, save }: {
   );
 }
 
-function DeletedDevicesPanel({ devices, restore }: {
+function DeletedDevicesPanel({ devices, restore, readOnly = false }: {
   devices: DeletedLearningDevice[];
   restore: (device: DeletedLearningDevice, confirmation: string) => Promise<boolean>;
+  readOnly?: boolean;
 }) {
   const [confirmations, setConfirmations] = useState<Record<string, string>>({});
   const [busyDeviceId, setBusyDeviceId] = useState("");
   if (devices.length === 0) return null;
+  if (readOnly) return <details className="deleted-devices-panel">
+    <summary>Lịch sử thiết bị đã loại bỏ · {devices.length}</summary>
+    <p className="boi-oversight-note">Chỉ giám sát lịch sử. Không cấp lại quyền hoặc tạo tài khoản từ registry thiết bị.</p>
+    <ul>{devices.map(device=><li key={device.deviceId}>{device.deviceCode} · {deletedReasonLabels[device.reason]} · {formatDate(device.deletedAt)}</li>)}</ul>
+  </details>;
   return (
     <details className="deleted-devices-panel">
       <summary><span>Danh sách đã loại bỏ</span><strong>{devices.length} thiết bị</strong><small>Có thể mở lại để chính thiết bị đó tạo một hồ sơ hoàn toàn mới.</small></summary>
@@ -779,7 +819,9 @@ function DeviceDrawer({ device, bridge, canManage, canDelete, managementBusy, ac
 
         <section className={`payment-review ${device.accessGroup}`}><div><span>Trạng thái thanh toán</span><h3>{paymentStatusLabels[device.paymentStatus]}</h3><p>{device.paymentReviewNote || paymentStatusNotes[device.paymentStatus]} {device.accessGroup === "paid" ? `Mức phí tài khoản: ${device.paymentAmount.toLocaleString("vi-VN")}đ.` : ""}</p></div>{device.paymentProofAvailable && canManage ? <button className="button" onClick={() => void loadProof()} disabled={proofLoading}>{proofLoading ? "Đang tải ảnh…" : proofUrl ? "Tải lại ảnh" : "Xem ảnh chuyển khoản"}</button> : null}{proofError ? <div className="alert warning">{proofError}</div> : null}{proofUrl ? <figure><img src={proofUrl} alt={`Ảnh chuyển khoản của ${device.learnerName || device.deviceCode}`} /><figcaption>Ảnh do thiết bị gửi lúc {formatDate(device.paymentSubmittedAt)}. Người quản trị cần đối chiếu trước khi xác minh.</figcaption></figure> : null}{device.paymentStatus === "proof_submitted" && canManage ? <label className="payment-note"><span>Lý do nếu ảnh chưa hợp lệ</span><textarea value={paymentReviewNote} onChange={(event) => setPaymentReviewNote(event.target.value)} placeholder="Ví dụ: Chưa thấy đúng số tiền hoặc nội dung chuyển khoản…" maxLength={500} /></label> : null}</section>
 
-        <section className="profile-form"><label><span>Họ</span><input value={profile.learnerFamilyName} onChange={(event) => setProfile({ ...profile, learnerFamilyName: event.target.value })} /></label><label><span>Tên</span><input value={profile.learnerGivenName} onChange={(event) => setProfile({ ...profile, learnerGivenName: event.target.value })} /></label><label><span>Tên gợi nhớ thiết bị</span><input value={profile.label} onChange={(event) => setProfile({ ...profile, label: event.target.value })} /></label><label><span>Ngày hết hạn</span><input type="date" value={profile.accessExpiresAt} onChange={(event) => setProfile({ ...profile, accessExpiresAt: event.target.value })} /></label></section>
+        {!canManage ?
+          <div className="boi-oversight-note" role="status">Chỉ giám sát · Giảng viên và học viên được cán bộ quản lý xử lý quyền tại Bơi Ếch. Quyền tài khoản cán bộ được chỉnh tại Thời hạn & Chính sách; registry thiết bị không cấp quyền.</div> : null}
+        <section className="profile-form"><label><span>Họ</span><input readOnly={!canManage} value={profile.learnerFamilyName} onChange={(event) => setProfile({ ...profile, learnerFamilyName: event.target.value })} /></label><label><span>Tên</span><input readOnly={!canManage} value={profile.learnerGivenName} onChange={(event) => setProfile({ ...profile, learnerGivenName: event.target.value })} /></label><label><span>Tên gợi nhớ thiết bị</span><input readOnly={!canManage} value={profile.label} onChange={(event) => setProfile({ ...profile, label: event.target.value })} /></label><label><span>Ngày hết hạn</span><input type="date" readOnly={!canManage} value={profile.accessExpiresAt} onChange={(event) => setProfile({ ...profile, accessExpiresAt: event.target.value })} /></label></section>
         {!device.registrationComplete ? <div className="alert warning">Chưa thể duyệt: thiết bị phải gửi đủ vai trò, mã định danh, họ tên, lớp/đơn vị và số điện thoại.</div> : null}
         {canManage ? <>{device.personRole === "teacher" ? <section className={`personal-edit-control ${device.personalEditConfigured ? "enabled" : "disabled"}`}><div><span>Quyền sửa cục bộ của Giảng viên</span><h3>{device.personalEditConfigured ? "Đang cho phép sửa bản riêng" : "Chưa bật sửa bản riêng"}</h3><p>{paidEditBlocked ? "Tài khoản đang ở luồng trả phí; cần xác minh thanh toán trước khi thay đổi quyền sửa cục bộ." : "Khi bật: tự mở tài khoản miễn phí theo thời hạn mặc định; nội dung sửa chỉ có tác dụng trên thiết bị và không thể cập nhật máy chủ."}</p></div><button className={`automation-switch ${device.personalEditConfigured ? "on" : "off"}`} disabled={paidEditBlocked} onClick={() => void action("toggle-personal-edit", device.personalEditConfigured ? "Đã tắt quyền sửa bản riêng trên thiết bị." : "Đã bật tài khoản miễn phí và quyền sửa bản riêng theo thời hạn mặc định.", { enabled: !device.personalEditConfigured })} aria-pressed={device.personalEditConfigured}><i /><span>{device.personalEditConfigured ? "Đang bật" : "Đang tắt"}</span></button></section> : <div className="personal-edit-na"><strong>{device.personRole === "manager" ? "Hồ sơ Cán bộ quản lý" : "Hồ sơ Học viên"}</strong><span>Không có quyền xin hoặc sửa nội dung bài giảng.</span></div>}{device.personRole === "manager" ? <section className="personal-edit-control"><div><span>Quyền điều phối đào tạo</span><h3>{device.managementConfigured ? "Đã được Owner cấp quyền" : "Chưa cấp quyền điều phối"}</h3><p>Quản lý lịch, lớp, phòng và phân công nhân sự; quyền học tập/thanh toán được giữ riêng.</p></div>{canDelete ? <button disabled={managementBusy || (!device.managementConfigured && (!device.registrationComplete || device.status !== "approved" || device.accessExpired))} onClick={() => { if (window.confirm(`${device.managementConfigured ? "Thu hồi" : "Cấp"} quyền điều phối toàn bộ lớp/phòng cho ${device.learnerName || device.deviceCode}?`)) void action("manager-access", device.managementConfigured ? "Đã thu hồi quyền điều phối." : "Đã cấp và xác minh quyền điều phối.", { enabled: !device.managementConfigured }); }}>{managementBusy ? "Đang xác minh…" : device.managementConfigured ? "Thu hồi quyền điều phối" : "Cấp quyền điều phối"}</button> : <span>Chỉ Owner được thay đổi.</span>}</section> : null}<div className="drawer-actions"><button className="button" onClick={() => void action("profile", "Đã lưu hồ sơ và thời hạn thiết bị.", profile)}>Lưu hồ sơ & thời hạn</button>{device.registrationComplete && accessFinalized ? <button className="button primary" onClick={() => void action("renew-access", "Đã duyệt lại và gia hạn thiết bị theo thời hạn mặc định.")}>Duyệt lại · gia hạn</button> : null}{canGrantFree ? <button className="button primary" onClick={() => void action("grant-free", "Đã mở tài khoản miễn phí và đưa vào nhóm Miễn phí.")}>Duyệt miễn phí</button> : null}{device.registrationComplete && device.accessGroup === "unassigned" && device.paymentStatus === "unassigned" ? <button className="button accent" onClick={() => void action("require-payment", "Đã gửi QR và yêu cầu thanh toán 50.000đ tới thiết bị.")}>Yêu cầu trả phí</button> : null}{device.paymentStatus === "proof_submitted" ? <button className="button danger" onClick={() => void action("reject-payment", "Đã từ chối ảnh và gửi lý do để người học nộp lại.", { note: paymentReviewNote })}>Yêu cầu gửi lại ảnh</button> : null}{device.paymentStatus === "proof_submitted" ? <button className="button primary" onClick={() => { if (window.confirm("Đã đối chiếu đúng giao dịch và mở tài khoản này?")) void action("verify-payment", "Đã xác minh chuyển khoản, mở tài khoản và đưa vào nhóm Trả phí."); }}>Xác minh & mở tài khoản</button> : null}{device.status === "blocked" ? <button className="button primary" onClick={() => void action("unblock", "Đã mở khóa thiết bị theo trạng thái tài khoản hiện tại.")}>Mở khóa thiết bị</button> : <button className="button danger" onClick={() => { if (window.confirm(`Khóa thiết bị ${device.deviceCode}?`)) void action("block", "Đã khóa thiết bị."); }}>Khóa thiết bị</button>}<button className="button danger" onClick={() => { if (window.confirm(`Đặt lại toàn bộ tiến độ của ${device.learnerName || device.deviceCode}?`)) void action("reset-progress", "Đã đặt lại tiến độ học."); }}>Đặt lại tiến độ</button></div></> : null}
         {canDelete ? <section className="device-danger-zone"><div><span>Quyền Chủ hệ thống</span><h3>Xóa thiết bị rác khỏi Bơi ếch</h3><p>Thao tác này xóa đăng ký, tiến độ, phiên học và dữ liệu AI của thiết bị Bơi ếch. Nhật ký xóa vẫn được giữ tại client. Tài khoản đã xác minh thanh toán hoặc đã có chứng chỉ sẽ được bảo vệ và không thể xóa.</p></div><label><span>Lý do xóa</span><select value={deleteReason} onChange={(event) => setDeleteReason(event.target.value)}><option value="spam">Thiết bị rác / spam</option><option value="duplicate">Đăng ký trùng</option><option value="test">Thiết bị thử nghiệm</option><option value="other">Lý do khác</option></select></label><label><span>Nhập đúng mã <b>{device.deviceCode}</b></span><input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value.toUpperCase())} placeholder={device.deviceCode} autoComplete="off" /></label><button className="button danger permanent-delete" disabled={deleteSubmitting || deleteConfirmation.trim().toUpperCase() !== device.deviceCode} onClick={async () => { setDeleteSubmitting(true); const ok = await action("delete-spam-device", `Đã xóa thiết bị ${device.deviceCode} và dữ liệu rác liên quan.`, { confirmDeviceCode: deleteConfirmation, deleteReason }); if (!ok) setDeleteSubmitting(false); }}>{deleteSubmitting ? "Đang xóa…" : "Xóa vĩnh viễn thiết bị"}</button></section> : null}
@@ -793,17 +835,45 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
   const [access, setAccess] = useState<Access | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [checking, setChecking] = useState(true);
+  const {count:manualSyncCount,ids:manualSyncIds,acknowledge:ackManualSync}=useBoiSyncNotices(access?.role==="owner"?"owner":"");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [boiOnline, setBoiOnline] = useState(false);
   const [manualCode, setManualCode] = useState("");
-  const [tab, setTab] = useState<"overview" | "devices" | "ai" | "content">("overview");
+  const [tab, setTab] = useState<"overview" | "accounts" | "oversight" | "roles" | "policies" | "devices" | "reports" | "ai" | "content">("overview");
+  const [specialistOpen,setSpecialistOpen]=useState(false);
+  const specialistTriggerRef=useRef<HTMLButtonElement|null>(null);
   const [filter, setFilter] = useState<"all" | "active" | "pending" | "incomplete" | "payment" | "paid" | "free" | "expired" | "blocked">("all");
   const [search, setSearch] = useState("");
+  const [registrySearch,setRegistrySearch]=useState("");
+  const [registryFilter,setRegistryFilter]=useState<"all"|"approved"|"pending"|"blocked">("all");
+  const [registryKind,setRegistryKind]=useState<DeviceKind>("all");
+ const [registrySelected,setRegistrySelected]=useState<string[]>([]);
+ const [registryBulkBusy,setRegistryBulkBusy]=useState(false);
+ const [registryBulkError,setRegistryBulkError]=useState("");
+ const [registryBulkSuccess,setRegistryBulkSuccess]=useState("");
+ const [registryBulkReason,setRegistryBulkReason]=useState("Owner thanh lọc liên kết trình duyệt cũ không còn sử dụng");
+  const [bindingId,setBindingId]=useState<string|null>(null);
+  const [bindingDetail,setBindingDetail]=useState<OwnerBindingDetail|null>(null);
+  const [bindingLoading,setBindingLoading]=useState(false);
+  const [bindingBusy,setBindingBusy]=useState(false);
+  const [bindingError,setBindingError]=useState("");
+  const [bindingNotice,setBindingNotice]=useState("");
+  const [bindingReason,setBindingReason]=useState("Liên kết thiết bị cũ không còn sử dụng");
+  const [bindingConfirm,setBindingConfirm]=useState("");
+  const bindingRequest=useRef(0);
   const [selected, setSelected] = useState<LearningDevice | null>(null);
   const [selectedActivityLoading, setSelectedActivityLoading] = useState(false);
   const [online, setOnline] = useState(true);
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  // V18: nine owner destinations are full page tabs, account MFA remains modal.
+  const [accountMenuOpen,setAccountMenuOpen]=useState(false);
+   const accountModalRef=useRef<HTMLElement|null>(null);
+   const accountTriggerRef=useRef<HTMLButtonElement|null>(null);
+  const [authAutoCheck,setAuthAutoCheck]=useState(false);
+  const [authConnection,setAuthConnection]=useState<"unchecked"|"verified"|"unavailable">("unchecked");
+  const [clockNow,setClockNow]=useState(0); // Hydration-safe placeholder; locale/timezone is device-specific.
+  const [lastAuthCheck,setLastAuthCheck]=useState<string|null>(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [appearanceReady, setAppearanceReady] = useState(false);
   const [appearance, setAppearance] = useState<AdminAppearance>(defaultAdminAppearance);
@@ -815,29 +885,227 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
   const [managementAuth, setManagementAuth] = useState(false);
   const managementAuthRef = useRef<((verified: boolean) => void) | null>(null);
   useEffect(() => () => { managementAuthRef.current?.(false); }, []);
+  useEffect(()=>{
+    const initial=window.setTimeout(()=>setClockNow(Date.now()),0);
+    const timer=window.setInterval(()=>setClockNow(Date.now()),60_000);
+    return ()=>{window.clearTimeout(initial);window.clearInterval(timer);};
+  },[]);
+  useEffect(()=>{
+    if(!authAutoCheck)return;
+    let alive=true;
+    const check=async()=>{
+      if(document.hidden||!navigator.onLine)return;
+      try{
+        const response=await fetch("/api/center",{credentials:"same-origin",cache:"no-store",redirect:"error"});
+        if(!alive)return;
+        setAuthConnection(response.ok?"verified":"unavailable");
+        setLastAuthCheck(new Date().toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"}));
+      }catch{
+        if(alive)setAuthConnection("unavailable");
+      }
+    };
+    const onResume=()=>{if(!document.hidden)void check();};
+    void check();
+    window.addEventListener("focus",onResume);
+    window.addEventListener("online",onResume);
+    return()=>{alive=false;window.removeEventListener("focus",onResume);window.removeEventListener("online",onResume);};
+  },[authAutoCheck]);
+  useEffect(()=>{
+    if(!accountMenuOpen)return;
+    const previousOverflow=document.body.style.overflow;
+    const previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    document.body.style.overflow="hidden";
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.key==="Escape"){event.preventDefault();setAccountMenuOpen(false);return;}
+      if(event.key!=="Tab"||!accountModalRef.current)return;
+      const focusable=[...accountModalRef.current.querySelectorAll<HTMLElement>(
+        'a[href],button:not(:disabled),input:not(:disabled),[tabindex]:not([tabindex="-1"])')]
+        .filter(el=>el.getClientRects().length>0);
+      if(!focusable.length){event.preventDefault();accountModalRef.current.focus();return;}
+      const first=focusable[0],last=focusable[focusable.length-1];
+      if(event.shiftKey&&(document.activeElement===first||document.activeElement===accountModalRef.current)){
+        event.preventDefault();last.focus();
+      }else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===accountModalRef.current)){
+        event.preventDefault();first.focus();
+      }
+    };
+    const timer=window.setTimeout(()=>accountModalRef.current?.focus(),0);
+    document.addEventListener("keydown",onKey);
+    return()=>{
+      window.clearTimeout(timer);document.removeEventListener("keydown",onKey);
+      document.body.style.overflow=previousOverflow;
+      if(accountTriggerRef.current?.isConnected)accountTriggerRef.current.focus({preventScroll:true});
+      else if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});
+    };
+  },[accountMenuOpen]);
   function authenticateManagement() { setManagementAuth(true); return new Promise<boolean>(resolve => { managementAuthRef.current = resolve; }); }
   function finishManagementAuth(verified: boolean) { setManagementAuth(false); managementAuthRef.current?.(verified); managementAuthRef.current = null; }
 
   const detailRequest = useRef(0);
+  async function inspectBinding(id:string){
+    if(!credential||!access||access.role!=="owner")return;
+    const request=++bindingRequest.current;
+    setBindingId(id);setBindingLoading(true);setBindingDetail(null);
+    setBindingError("");setBindingNotice("");setBindingConfirm("");
+    try{
+      const response=await boundedBindingApi(credential,access,{
+        action:"inspect",bindingId:id}) as unknown as OwnerBindingDetail;
+      if(bindingRequest.current!==request)return;
+      if(response.verified!==true||response.bindingId!==id||response.contract!=="boi-owner-device-binding.v1")
+        throw new Error("Không xác minh được chi tiết liên kết.");
+      setBindingDetail(response);
+    }catch(caught){
+      if(bindingRequest.current===request)setBindingError(caught instanceof Error?caught.message:"Không thể xem thiết bị.");
+    }finally{if(bindingRequest.current===request)setBindingLoading(false);}
+  }
+  function closeBinding(){
+    if(bindingBusy)return;
+    bindingRequest.current+=1;
+    setBindingId(null);setBindingDetail(null);setBindingError("");
+    setBindingConfirm("");setBindingNotice("");
+  }
+  async function changeBinding(action:"revoke"|"purge"|"ban"){
+    if(!credential||!access||access.role!=="owner"||!bindingDetail||bindingBusy)return;
+    if(bindingConfirm.trim()!==bindingDetail.bindingId.slice(-6)||bindingReason.trim().length<10){
+      setBindingError("Nhập đúng 6 ký tự cuối mã liên kết và lý do ít nhất 10 ký tự.");return;
+    }
+    const original=bindingDetail;setBindingBusy(true);setBindingError("");setBindingNotice("");
+    const call=()=>boundedBindingApi(credential,access,{
+      action,bindingId:original.bindingId,confirmation:original.bindingId,
+      typedSuffix:bindingConfirm.trim(),reason:bindingReason.trim(),
+      expectedStatus:original.status,expectedCreatedAt:original.createdAt});
+    try{
+      let reply:ApiData;
+      try{reply=await call();}
+      catch(caught){
+        if(!(caught instanceof ApiError)||caught.data.code!=="STEP_UP_REQUIRED"||caught.data.applied!==false)throw caught;
+        if(!await authenticateManagement())throw new Error("Đã hủy xác minh Owner.");
+        reply=await call();
+      }
+      if(reply.ok!==true||reply.verified!==true)throw new Error("Máy chủ chưa xác nhận thao tác.");
+      setBindingConfirm("");
+      if(action==="revoke"||action==="ban"){
+        const detail=reply.detail as unknown as OwnerBindingDetail|undefined;
+        if(!detail||detail.bindingId!==original.bindingId||detail.status!=="blocked")
+          throw new Error("Chưa đọc lại được trạng thái đã thu hồi.");
+        setBindingDetail(detail);
+        setBindingNotice(action==="ban"?"Đã chặn vĩnh viễn khóa thiết bị và thu hồi phiên. Khóa P-256 này không thể đăng ký hoặc đăng nhập lại.":"Đã thu hồi quyền. Có thể xóa vĩnh viễn bản ghi liên kết này.");
+      }else{
+        if(reply.deleted!==true||reply.bindingId!==original.bindingId)
+          throw new Error("Chưa đọc lại được trạng thái đã xóa.");
+        bindingRequest.current+=1;setBindingDetail(null);setBindingId(null);
+        setNotice("Đã xóa vĩnh viễn liên kết thiết bị và bản ghi phiên/đồng bộ liên quan. Hồ sơ và tiến độ tài khoản được giữ nguyên.");
+      }
+      // A successful mutation must re-read the canonical registry, not hide a
+      // card optimistically or fake new counts.
+      await refresh(credential,access,{discoverNew:true});
+    }catch(caught){setBindingError(caught instanceof Error?caught.message:"Không thể xử lý liên kết thiết bị.");}
+    finally{setBindingBusy(false);}
+  }
+  /** Bulk purge never trusts the card status alone: inspect and CAS each binding.
+   * Owner TOTP is required by the existing gateway on every destructive write;
+   * only a proven unapplied STEP_UP_REQUIRED can be retried after authentication.
+   * A failed/unknown write stops the batch without resending that request. */
+  async function purgeRegistrySelection(ids:string[]){
+    if(registryBulkBusy||bindingBusy||!credential||!access||access.role!=="owner")return;
+    const verified=dashboardRef.current?.deviceRegistry?.devices??[];
+    const allowed=ids.filter(id=>verified.some(r=>r.deviceId===id&&
+      (r.status==="pending"||r.status==="blocked"))).slice(0,10);
+    if(!allowed.length)return;
+    if(registryBulkReason.trim().length<10){setRegistryBulkError("Nhập lý do xử lý tối thiểu 10 ký tự.");return;}
+    if(window.prompt("Xóa vĩnh viễn "+allowed.length+" liên kết đã chọn? Nhập XOA LIEN KET để xác nhận.","")!=="XOA LIEN KET")return;
+    if(!window.confirm("Xác nhận xóa "+allowed.length+" khóa trình duyệt khỏi D1? "+
+      "Tiến độ và tài khoản chính vẫn được giữ; không hoàn tác được."))return;
+    setRegistryBulkBusy(true);setRegistryBulkError("");setRegistryBulkSuccess("");
+    let completed=0;
+    try{
+      for(const id of allowed){
+        const details=(await boundedBindingApi(credential,access,{action:"inspect",bindingId:id})) as unknown as OwnerBindingDetail;
+        if(details.contract!=="boi-owner-device-binding.v1"||details.verified!==true||
+          details.bindingId!==id||!details.purgeAllowed||
+          (details.status!=="blocked"&&details.status!=="pending"))
+          throw new Error("Máy chủ chưa xác minh liên kết đủ điều kiện; đã dừng.");
+        const call=()=>boundedBindingApi(credential,access,{
+          action:"purge",bindingId:id,confirmation:id,typedSuffix:id.slice(-6),
+          reason:registryBulkReason.trim(),expectedStatus:details.status,expectedCreatedAt:details.createdAt
+        });
+        let reply:ApiData;
+        try{reply=await call();}
+        catch(e){
+          if(!(e instanceof ApiError)||e.data.code!=="STEP_UP_REQUIRED"||e.data.applied!==false)throw e;
+          if(!await authenticateManagement())throw new Error("Đã hủy xác minh Authenticator.");
+          reply=await call();
+        }
+        if(reply.ok!==true||reply.verified!==true||reply.deleted!==true||reply.bindingId!==id)
+          throw new Error("Chưa xác minh được khóa đã xóa; dừng và đọc lại.");
+        completed++;
+      }
+      setRegistryBulkSuccess("Đã xác minh xóa "+completed+" liên kết. Không xóa tài khoản hoặc tiến độ học.");
+    }catch(error){
+      setRegistryBulkError("Đã xác minh "+completed+"/"+allowed.length+
+        ". Đã dừng tại lỗi tiếp theo; không gửi lại lệnh xóa: "+
+        (error instanceof Error?error.message:"Chưa xác minh được D1."));
+    }finally{
+      setRegistryBulkBusy(false);setRegistrySelected([]);
+      await refresh(credential,access,{discoverNew:true}).catch(()=>{
+        setRegistryBulkError("Chưa đọc lại được danh sách liên kết; hãy đồng bộ lại D1.");});
+    }
+  }
+  useEffect(()=>{
+    if(!bindingId)return;
+    const before=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    const dialog=document.getElementById("boi-owner-binding-dialog");
+    const key=(event:KeyboardEvent)=>{
+      if(managementAuth)return; // Never steal focus/Tab/Escape from Authenticator step-up.
+      if(event.key==="Escape"){event.preventDefault();event.stopImmediatePropagation();if(!bindingBusy)closeBinding();return;}
+      if(event.key!=="Tab"||!dialog)return;
+      const items=[...dialog.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled)')]
+        .filter(el=>el.getClientRects().length>0);
+      if(!items.length)return;
+      const first=items[0],last=items[items.length-1];
+      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+    };
+    const focus=window.setTimeout(()=>dialog?.focus(),0);
+    window.addEventListener("keydown",key,true);
+    return()=>{window.clearTimeout(focus);window.removeEventListener("keydown",key,true);
+      if(before?.isConnected)before.focus({preventScroll:true});};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[bindingId,bindingBusy,managementAuth]);
 
   function commitDashboard(next: Dashboard) {
     dashboardRef.current = next;
     setDashboard(next);
   }
 
-  async function loadBoi(currentDashboard: Dashboard, discoverNew: boolean, quiet = false) {
+  async function loadBoi(currentDashboard: Dashboard, credential: Credential, access: Access, discoverNew: boolean, quiet = false) {
     try {
-      const currentDevices = dashboardRef.current?.learningDevices ?? currentDashboard.learningDevices;
-      if (!discoverNew && currentDevices.length === 0) {
-        setBoiOnline(true);
-        if (!quiet) setError("");
-        return true;
+      if (access.role === "owner") {
+        try {
+          const result = await secureApi("/api/apps/boi-ech/access", credential, access, { action: "device-registry" });
+          const deviceRegistry = parseBoiDeviceRegistry(result);
+          if (!deviceRegistry) throw new Error("Chưa xác minh được danh sách thiết bị Account-first.");
+          commitDashboard({ ...currentDashboard, deviceRegistry, learningDevices: [], deletedDevices: [], upstreamError: null });
+          setSelected(null);
+          setBoiOnline(true);
+          if (!quiet) setError("");
+          return true;
+        } catch (error) {
+          const code = error instanceof ApiError ? error.data.code : null;
+          if (code !== "ACCOUNT_V2_REQUIRED" && code !== "BOI_DEVICE_REGISTRY_NOT_IMPLEMENTED") throw error;
+        }
       }
-      const statusQuery = discoverNew
+      const currentDevices = dashboardRef.current?.learningDevices ?? currentDashboard.learningDevices;
+      // Empty local registry is not proof that the owning Bơi Ếch Control API is online.
+      // Revalidate even with zero devices; a missing upstream array is not verified zero.
+      const statusQuery = discoverNew || currentDevices.length === 0
         ? "?activityDays=0"
         : `?deviceCodes=${encodeURIComponent(currentDevices.map((device) => device.deviceCode).join(","))}&activityDays=0`;
       const upstream = await boiApi(currentDashboard.boiBridge, "/api/control/overview", { query: statusQuery });
-      const incomingDevices = upstream.devices ?? [];
+      if (!Array.isArray(upstream.devices)) {
+        throw new Error("Control API chưa trả về danh sách thiết bị được xác minh.");
+      }
+      const incomingDevices = upstream.devices;
       const devices = mergeLearningDevices(currentDevices, incomingDevices, discoverNew, !discoverNew);
       const knownIds = new Set(currentDevices.map((device) => device.deviceId));
       const added = discoverNew ? incomingDevices.filter((device) => !knownIds.has(device.deviceId)) : [];
@@ -849,6 +1117,7 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
         learningDevices: devices,
         automation: upstream.automation ?? currentDashboard.automation,
         deletedDevices: upstream.deletedDevices ?? currentDashboard.deletedDevices,
+        deviceRegistry: undefined,
         upstreamError: null,
       });
       setSelected((current) => current ? devices.find((item) => item.deviceId === current.deviceId) ?? current : null);
@@ -871,11 +1140,12 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
     }
   }
 
-  async function refresh(currentCredential = credential, currentAccess = access, options: { discoverNew?: boolean; quiet?: boolean } = {}) {
-    if (!currentCredential || !currentAccess || currentAccess.status !== "approved" || refreshRunning.current) return;
+  async function refresh(currentCredential = credential, currentAccess = access, options: { discoverNew?: boolean; quiet?: boolean } = {}): Promise<boolean> {
+    if (!currentCredential || !currentAccess || currentAccess.status !== "approved" || refreshRunning.current) return false;
     const discoverNew = options.discoverNew ?? true;
     const quiet = options.quiet ?? false;
     refreshRunning.current = true;
+    setBoiOnline(false);
     if (!quiet) setChecking(true);
     try {
       const data = await secureApi("/api/dashboard", currentCredential, currentAccess, { action: "bootstrap" });
@@ -894,11 +1164,24 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
         ...fetched,
         learningDevices: previous?.learningDevices ?? fetched.learningDevices,
         deletedDevices: previous?.deletedDevices ?? fetched.deletedDevices,
+        deviceRegistry: previous?.deviceRegistry,
       };
       commitDashboard(next);
-      await loadBoi(next, discoverNew, quiet);
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Không thể tải khu quản trị Bơi ếch."); }
+      return await loadBoi(next, currentCredential, currentAccess, discoverNew, quiet);
+    } catch (caught) {
+      const message=caught instanceof Error ? caught.message : "Không thể tải khu quản trị Bơi ếch.";
+      setBoiOnline(false);setError(message);
+      if(dashboardRef.current)commitDashboard({...dashboardRef.current,upstreamError:message});
+      return false;
+    }
     finally { refreshRunning.current = false; if (!quiet) setChecking(false); }
+  }
+
+  async function manualSync(){
+    if(checking||refreshRunning.current)return;
+    const observed=[...manualSyncIds];
+    const verified=await refresh(credential,access,{discoverNew:true});
+    if(verified)ackManualSync(observed); // only acknowledge notices after actual server readback
   }
 
   async function initialize() {
@@ -980,6 +1263,12 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
   }
 
   function exportDevices() {
+    if (!boiOnline || !dashboard || dashboard.upstreamError) return;
+    if (dashboard.deviceRegistry) {
+      const rows = dashboard.deviceRegistry.devices.map(({ deviceId, status }) => [deviceId, status].map(csvCell).join(","));
+      downloadReport("boi-ech-lien-ket-thiet-bi.csv", "\ufeffdeviceId,status\n" + rows.join("\n"), "text/csv;charset=utf-8");
+      return;
+    }
     const rows = visibleDevices.map((device, index) => [
       index + 1,
       device.learnerName ?? "",
@@ -1006,22 +1295,35 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
 
   useEffect(() => {
     if (!credential || access?.status !== "pending") return;
-    const timer = window.setInterval(() => {
-      register(credential).then((state) => {
+    let active=true, inFlight=false;
+    const validate=()=>{
+      if(!active||document.hidden||!navigator.onLine||inFlight)return;
+      inFlight=true;
+      void register(credential).then(state=>{
+        if(!active)return;
         setAccess(state);
-        if (state.status === "approved") void refresh(credential, state, { discoverNew: true });
-      }).catch(() => undefined);
-    }, 60_000);
-    return () => window.clearInterval(timer);
+        if(state.status==="approved")void refresh(credential,state,{discoverNew:true});
+      }).catch(()=>undefined).finally(()=>{inFlight=false;});
+    };
+    const onVisible=()=>{if(!document.hidden)validate();};
+    const onMessage=(event:MessageEvent)=>{if(event.data?.type==="boi-owner-access-changed")validate();};
+    window.addEventListener("focus",validate);
+    window.addEventListener("pageshow",validate);
+    window.addEventListener("online",validate);
+    document.addEventListener("visibilitychange",onVisible);
+    navigator.serviceWorker?.addEventListener("message",onMessage);
+    return()=>{
+      active=false;
+      window.removeEventListener("focus",validate);
+      window.removeEventListener("pageshow",validate);
+      window.removeEventListener("online",validate);
+      document.removeEventListener("visibilitychange",onVisible);
+      navigator.serviceWorker?.removeEventListener("message",onMessage);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [access?.status, credential]);
-
-  useEffect(() => {
-    if (!credential || access?.status !== "approved") return;
-    const timer = window.setInterval(() => void refresh(credential, access, { discoverNew: false, quiet: true }), 60_000);
-    return () => window.clearInterval(timer);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [access?.deviceId, credential]);
+  // Approved devices never poll the owner dashboard. An incoming notice only
+  // increments the button badge. Manual user click performs the server read.
 
   async function dashboardAction(body: Record<string, unknown>, success: string) {
     if (!dashboard?.boiBridge) return false;
@@ -1086,6 +1388,8 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
       }
       if (data.automation) commitDashboard({ ...(dashboardRef.current ?? dashboard), automation: data.automation });
       setNotice(success);
+      // Notify other open administration tabs only after verified mutation.
+      if(access?.role==="owner")broadcastBoiChange("owner");
       return true;
     } catch (caught) { setNotice(caught instanceof Error ? caught.message : "Không thể thực hiện thao tác."); return false; }
     finally { if (automationUpdate) automationWriteRef.current = false; if (managementUpdate) { managerWriteRef.current = false; setManagementBusy(false); } }
@@ -1184,6 +1488,22 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
     incomplete: dashboard?.learningDevices.filter((item) => !item.registrationComplete).length ?? 0,
     deleted: dashboard?.deletedDevices?.length ?? 0,
   };
+  // Registry BE measures devices, not Account-first V2 user identities.
+  const devicesVerified = Boolean(online && boiOnline && dashboard && !dashboard.upstreamError);
+  const deviceMetric = (n:number) => devicesVerified ? n.toLocaleString("vi-VN") : "—";
+  const deviceRegistry = dashboard?.deviceRegistry;
+  const registryCounts={
+    approved:deviceRegistry?.devices.filter(device=>device.status==="approved").length??0,
+    pending:deviceRegistry?.devices.filter(device=>device.status==="pending").length??0,
+    blocked:deviceRegistry?.devices.filter(device=>device.status==="blocked").length??0
+  };
+  const visibleRegistryDevices=deviceRegistry?.devices.filter(device=>
+    (registryFilter==="all"||device.status===registryFilter)
+    && (registryKind==="all"||device.clientClass===registryKind)
+    && [device.deviceId,device.account?.accountId,device.account?.name,device.account?.role,device.browserLabel]
+      .some(value=>(value??"").toLocaleLowerCase("vi").includes(registrySearch.trim().toLocaleLowerCase("vi"))))??[];
+  const canReviewContent = ["reviewer","publisher","owner"].includes(access.role);
+  const specialistActive=["policies","ai","roles","reports","content"].includes(tab);
   const activeTheme = adminThemes.find((item) => item.id === appearance.theme) ?? adminThemes[0];
   const activeFont = adminFonts.find((item) => item.id === appearance.font) ?? adminFonts[0];
 
@@ -1192,6 +1512,7 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
       inert={managementAuth}
       aria-hidden={managementAuth || undefined}
       className="control-shell"
+      data-admin-design="owner-v18"
       data-text-size={appearance.textSize}
       style={{
         "--paper": activeTheme.paper,
@@ -1204,50 +1525,352 @@ export default function BoiEchControlCenter({ user }: { user: { displayName: str
     >
       <aside className="control-sidebar">
         <Link className="control-back-link" href="/"><span>←</span><div><small>SERVER</small><strong>Application Management</strong></div></Link>
-        <div className="control-brand"><div className="brand-seal">BE</div><div><span>CLIENT CẤP 1</span><strong>Quản trị Bơi ếch</strong></div></div>
-        <nav aria-label="Quản trị Bơi ếch">
-          <button className={tab === "overview" ? "active" : ""} onClick={() => setTab("overview")}><i>01</i><span><strong>Tổng quan</strong><small>Control & trạng thái</small></span></button>
-          <button className={tab === "devices" ? "active" : ""} onClick={() => setTab("devices")}><i>02</i><span><strong>Thiết bị & tiến độ</strong><small>Registry BE & học tập</small></span></button>
-          <button className={tab === "ai" ? "active" : ""} onClick={() => setTab("ai")}><i>03</i><span><strong>Điều hành AI</strong><small>AI của Bơi ếch</small></span></button>
-          {["reviewer", "publisher", "owner"].includes(access.role) ? <button className={tab === "content" ? "active" : ""} onClick={() => setTab("content")}><i>04</i><span><strong>Duyệt chỉnh sửa</strong><small>Content review</small></span></button> : null}
+        <div className="control-brand"><div className="brand-seal" aria-hidden="true">≋</div>
+          <div><span>OWNER · PREMIUM CONSOLE</span><strong>BƠI ẾCH AI</strong></div></div>
+
+        <div className="boi-nav-caption">ĐIỀU HÀNH ỨNG DỤNG</div>
+        <nav aria-label="Quản trị Bơi Ếch — điều hướng chính">
+          {([
+            {id:"overview",label:"Tổng quan",icon:"overview"},
+            {id:"devices",label:"Thiết bị & Tiến độ",icon:"devices"},
+            ...(access.role==="owner"?[
+              {id:"accounts",label:"Tài khoản & Duyệt cán bộ",icon:"accounts"},
+              {id:"oversight",label:"Giảng viên & Học viên",icon:"oversight"}] as const:[])
+          ] as const).map(item=><button type="button" key={item.id}
+            aria-current={tab===item.id?"page":undefined}
+            className={tab===item.id?"active":""}
+            onClick={()=>{setTab(item.id);setSpecialistOpen(false);}}>
+            <i aria-hidden="true"><OwnerNavIcon name={item.icon}/></i>
+            <span><strong>{item.label}</strong></span>
+          </button>)}
+          <button type="button" ref={specialistTriggerRef}
+            className={specialistActive?"active boi-specialist-trigger":"boi-specialist-trigger"}
+            aria-expanded={specialistOpen} aria-controls="boi-specialist-tabs"
+            onClick={()=>setSpecialistOpen(open=>!open)}>
+            <i aria-hidden="true"><OwnerNavIcon name="roles"/></i>
+            <span><strong>Công cụ chuyên biệt</strong></span>
+            <svg className="boi-specialist-chevron" aria-hidden="true" width="17" height="17"
+              viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+              strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
         </nav>
-        {access.role === "owner" ? <Link className="control-back-link" href="/apps/boi-ech/cloudflare-preview">Cloudflare Preview · thời hạn kết nối</Link> : null}
-        <div className="client-boundary-note"><strong>Ranh giới Bơi ếch</strong><span>Thiết bị học, tiến độ, AI, thanh toán và nội dung thuộc client này. Quyền QT và audit Trung tâm nằm ở Application Management.</span></div>
-        <div className="signed-user"><span>{user.displayName.slice(0, 1).toUpperCase()}</span><div><strong>{user.displayName}</strong><small>{roleLabels[access.role]}</small></div><a href="/signout-with-chatgpt?return_to=/">Đăng xuất</a></div>
+        <div id="boi-specialist-tabs" className="boi-specialist-list" hidden={!specialistOpen}
+          role="group" aria-label="Danh sách công cụ chuyên biệt"
+          onKeyDown={event=>{
+            if(event.key==="Escape"){setSpecialistOpen(false);specialistTriggerRef.current?.focus();}
+          }}>
+          {([
+            ...(access.role==="owner"?[{id:"policies",label:"Thời hạn & Chính sách",icon:"policies"}] as const:[]),
+            ...(access.role!=="viewer"?[{id:"ai",label:"Điều hành AI",icon:"ai"}] as const:[]),
+            {id:"roles",label:"Vai trò & Quyền",icon:"roles"},
+            {id:"reports",label:"Báo cáo & Thống kê",icon:"reports"},
+            ...(canReviewContent?[{id:"content",label:"Duyệt nội dung",icon:"content"}] as const:[])
+          ] as const).map(item=><button type="button" key={item.id}
+            aria-current={tab===item.id?"page":undefined}
+            className={tab===item.id?"active":""}
+            onClick={()=>{setTab(item.id);setSpecialistOpen(false);}}>
+            <i aria-hidden="true"><OwnerNavIcon name={item.icon}/></i>
+            <span><strong>{item.label}</strong></span>
+          </button>)}
+        </div>
+        <div className="boi-nav-source" role="note"><strong>Nguồn dữ liệu & quyền</strong>
+          <span>{devicesVerified?"D1 / Backend · Đã xác minh":"D1 / Backend · Chưa xác minh"}</span>
+          <small>Owner duyệt cán bộ; giảng viên và học viên do cán bộ được giao quản lý.</small>
+        </div>
+        <div className="boi-side-clock" aria-label="Đồng hồ tại thiết bị">
+          <strong>{clockNow ? new Date(clockNow).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"}) : "--:--"}</strong>
+          <span>{clockNow ? new Date(clockNow).toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"}) : "Giờ địa phương"}</span>
+          <small>Giờ trên thiết bị hiện tại</small>
+        </div>
       </aside>
 
       <section className="control-main">
-        <header className="topbar"><div><span>BƠI ẾCH · CLIENT CONTROL</span><h1>{tab === "overview" ? "Quản trị Bơi ếch" : tab === "devices" ? "Thiết bị học tập" : tab === "ai" ? "Điều hành AI" : "Duyệt chỉnh sửa"}</h1><p>{tab === "overview" ? "Theo dõi registry BE, quyền truy cập, trạng thái học tập và hàng đợi kiểm duyệt theo cùng cấu trúc Bauman Hub." : tab === "devices" ? "Thiết bị học và tiến độ thuộc Bơi ếch; quyền quản trị Trung tâm vẫn tách riêng." : tab === "ai" ? "Điều hành AI chỉ tác động tới client Bơi ếch." : "Duyệt các thay đổi nội dung do Bơi ếch gửi lên."}</p></div><div className="topbar-actions"><span className={`sync-state ${boiOnline && online ? "" : "sync-warning"}`}><i /> {!online ? "Máy quản trị đang offline" : boiOnline ? "Trạng thái tự động · 60 giây/lần" : "Đang giữ dữ liệu gần nhất"}</span><button className="button appearance-control" onClick={() => setAppearanceOpen(true)} aria-expanded={appearanceOpen} aria-controls="admin-appearance-panel"><b>Aa</b> Giao diện</button><button className="button" onClick={() => void refresh(credential, access, { discoverNew: true })} disabled={checking || !online}>{checking ? "Đang cập nhật…" : "Cập nhật thiết bị"}</button></div></header>
+
+        <header className="topbar">
+          <div><span className="boi-heading-kicker">ỨNG DỤNG &nbsp; › &nbsp; BƠI ẾCH (BOIECH_AI)</span>
+            <h1>{tab==="overview"?"Quản trị Bơi Ếch":tab==="accounts"?"Tài khoản & Duyệt cán bộ":tab==="oversight"?"Giám sát giảng viên & học viên":tab==="roles"?"Vai trò & Quyền":tab==="policies"?"Thời hạn & Chính sách":tab==="devices"?"Thiết bị & Tiến độ":tab==="reports"?"Báo cáo & Thống kê":tab==="ai"?"Điều hành AI":"Duyệt nội dung"}</h1>
+            <p>{tab==="overview"?"Quản lý tài khoản, phân quyền và vận hành ứng dụng Bơi Ếch trong hệ sinh thái Application-Management.":tab==="accounts"?"Owner chỉ xét duyệt cán bộ quản lý; không phê duyệt giảng viên hoặc học viên tại đây.":tab==="oversight"?"Theo dõi trạng thái giảng viên, học viên; toàn bộ quyết định cấp quyền thuộc cán bộ quản lý được phân công.":tab==="policies"?"Quản lý thời hạn cán bộ và chính sách mặc định có CAS, nhật ký, đọc lại.":tab==="devices"?"Registry thiết bị và tiến độ học, tách khỏi danh tính tài khoản.":"Theo dõi dữ liệu thật, giữ nguyên quyền quản trị hiện hành."}</p>
+          </div>
+          <div className="topbar-actions"><span className={`sync-state ${devicesVerified&&online?"boi-confirmed":"sync-warning"}`} role="status"><i/> {!online?"Trình duyệt không có mạng":devicesVerified?"Control API đã xác minh":"Chưa xác minh kết nối"}</span>
+          <button type="button" className="button appearance-control" onClick={()=>setAppearanceOpen(true)} aria-expanded={appearanceOpen} aria-controls="admin-appearance-panel"><b>Aa</b> Giao diện</button>
+          <button type="button" className="button boi-sync-button boi-manual-sync-control"
+            onClick={()=>void manualSync()} disabled={checking||!online}
+            aria-label={manualSyncCount>0?`Đồng bộ thủ công, ${manualSyncCount} thông báo thay đổi đang chờ`:"Đồng bộ thủ công"}>
+            {checking?"Đang cập nhật…":"↻ Đồng bộ"}
+            {manualSyncCount>0?<span className="boi-manual-sync-badge" aria-hidden="true">{manualSyncCount>99?"99+":manualSyncCount}</span>:null}
+          </button>
+          <div className="boi-top-account">
+            <button type="button" ref={accountTriggerRef} className="boi-account-trigger" aria-haspopup="dialog" aria-expanded={accountMenuOpen} aria-controls="boi-account-menu" onClick={()=>setAccountMenuOpen(!accountMenuOpen)}>
+              <span className="boi-account-avatar" aria-hidden="true">{user.displayName.slice(0,1).toUpperCase()}</span>
+              <span><strong>{user.displayName}</strong><small>{roleLabels[access.role]}</small></span><b aria-hidden="true">⌄</b>
+            </button>
+            {accountMenuOpen && typeof document!=="undefined"?createPortal(
+              <div className="boi-owner-account-modal-backdrop" role="presentation"
+                onMouseDown={event=>{if(event.target===event.currentTarget)setAccountMenuOpen(false);}}>
+                <section ref={accountModalRef} id="boi-account-menu" tabIndex={-1}
+                 className="boi-owner-account-modal" role="dialog" aria-modal="true"
+                 aria-labelledby="boi-owner-account-heading">
+                 <header className="boi-owner-account-modal-heading">
+                   <div><small>TÀI KHOẢN & XÁC THỰC</small>
+                     <h2 id="boi-owner-account-heading">Không gian tài khoản</h2>
+                     <p>{user.displayName} · {roleLabels[access.role]}</p>
+                   </div>
+                   <button type="button" aria-label="Đóng cửa sổ tài khoản"
+                     onClick={()=>setAccountMenuOpen(false)}>✕</button>
+                 </header>
+                 <nav className="boi-owner-account-modal-actions" aria-label="Tác vụ tài khoản">
+                   <Link href="/__account" onClick={()=>setAccountMenuOpen(false)}>Hồ sơ · Đổi mật khẩu · Bảo mật</Link>
+                   <Link href="/__account" onClick={()=>setAccountMenuOpen(false)}>Thiết lập / xác minh Authenticator</Link>
+                   <div className="boi-account-space-title">CÔNG CỤ BỔ TRỢ · MỞ KHI CẦN</div>
+                   <button type="button" onClick={()=>{setTab("reports");setAccountMenuOpen(false);}}><span aria-hidden="true">▥</span> Báo cáo & Thống kê</button>
+                   <button type="button" onClick={()=>{setTab("roles");setAccountMenuOpen(false);}}><span aria-hidden="true">⚿</span> Vai trò & Quyền</button>
+                   {canReviewContent?<button type="button" onClick={()=>{setTab("content");setAccountMenuOpen(false);}}><span aria-hidden="true">☷</span> Duyệt nội dung</button>:null}
+                   {access.role==="owner"?<Link href="/apps/boi-ech/cloudflare-preview" onClick={()=>setAccountMenuOpen(false)}><span aria-hidden="true">☁</span> Cloudflare Preview</Link>:null}
+                 </nav>
+                 <label className="boi-owner-account-modal-toggle">
+                   <input type="checkbox" checked={authAutoCheck}
+                     onChange={event=>{setAuthAutoCheck(event.target.checked);setAuthConnection("unchecked");}}/>
+                   <span>Tự động kiểm tra kết nối Authentication</span>
+                 </label>
+                 <p className="boi-owner-account-modal-status" role="status">
+                   {!authAutoCheck?"Tắt kiểm tra nền; xác thực bắt buộc vẫn hoạt động.":authConnection==="verified"?"Phiên Application-Management đã xác minh · "+(lastAuthCheck??"vừa xong"):authConnection==="unavailable"?"Chưa xác minh được phiên, không bỏ qua bảo mật.":"Đang kiểm tra phiên..."}
+                 </p>
+                 <a href="/signout-with-chatgpt?return_to=/" className="boi-owner-account-modal-signout">Đăng xuất</a>
+                </section>
+              </div>,document.body):null}
+          </div></div>
+        </header>
         {appearanceOpen ? <><button className="admin-appearance-scrim" aria-label="Đóng bảng Giao diện" onClick={() => setAppearanceOpen(false)} /><aside id="admin-appearance-panel" className="admin-appearance-panel" role="dialog" aria-modal="true" aria-labelledby="admin-appearance-title"><header><div><span>Tùy chỉnh hiển thị</span><h2 id="admin-appearance-title">Giao diện quản trị</h2></div><button onClick={() => setAppearanceOpen(false)} aria-label="Đóng">×</button></header><section><label>Màu nền</label><p>Chỉ lưu trên máy quản trị hiện tại.</p><div className="admin-theme-options">{adminThemes.map((item) => <button key={item.id} className={appearance.theme === item.id ? "active" : ""} onClick={() => setAppearance((current) => ({ ...current, theme: item.id }))}><i style={{ background: item.paper }} /><span>{item.name}</span></button>)}</div></section><section><label>Font tiếng Việt</label><div className="admin-font-options">{adminFonts.map((item) => <button key={item.id} className={appearance.font === item.id ? "active" : ""} style={{ fontFamily: item.ui }} onClick={() => setAppearance((current) => ({ ...current, font: item.id }))}><strong>{item.name}</strong><span>{item.sample}</span></button>)}</div></section><section><label>Cỡ giao diện</label><div className="admin-size-options">{([{ id: "normal", label: "Tiêu chuẩn" }, { id: "large", label: "Lớn" }, { id: "xlarge", label: "Rất lớn" }] as const).map((item) => <button key={item.id} className={appearance.textSize === item.id ? "active" : ""} onClick={() => setAppearance((current) => ({ ...current, textSize: item.id }))}>{item.label}</button>)}</div></section><footer><button onClick={() => setAppearance(defaultAdminAppearance)}>Khôi phục mặc định</button><span>Tự lưu trên thiết bị</span></footer></aside></> : null}
-        {error || dashboard?.upstreamError ? <div className="alert warning">{error || dashboard?.upstreamError}</div> : null}
+        {error || dashboard?.upstreamError ? <div className="alert warning" role="alert"><strong>Chưa xác minh kết nối:</strong> {error || dashboard?.upstreamError}</div> : null}
         {notice ? <div className="notice" role="status">{notice}</div> : null}
 
-        {tab === "overview" ? <>
-          <section className="summary-grid bauman-summary"><article><span>Kết nối Bơi ếch</span><strong>{boiOnline && online ? "Đang hoạt động" : online ? "Cần kiểm tra" : "Offline"}</strong><small>Control API + bridge riêng</small></article><article><span>Tổng thiết bị BE</span><strong>{counts.total}</strong><small>{counts.active} online · {counts.pending} chờ xử lý</small></article><article><span>Quyền truy cập</span><strong>{counts.paid + counts.free}</strong><small>{counts.paid} trả phí · {counts.free} miễn phí</small></article><article><span>Vai trò quản trị</span><strong>{roleLabels[access.role]}</strong><small>Registry BE không nhập vào DB Trung tâm</small></article></section>
-          <section className="operations-inbox bauman-overview-inbox"><div><span>Hộp việc ưu tiên</span><strong>Chỉ hiển thị dữ liệu thật từ Bơi ếch</strong></div><button onClick={() => { setFilter("incomplete"); setTab("devices"); }}><span>Hồ sơ chưa đủ</span><strong>{counts.incomplete}</strong></button><button onClick={() => { setFilter("payment"); setTab("devices"); }}><span>Ảnh chuyển khoản</span><strong>{counts.paymentReview}</strong></button><button onClick={() => { setFilter("expired"); setTab("devices"); }}><span>Tài khoản hết hạn</span><strong>{counts.expired}</strong></button>{["reviewer", "publisher", "owner"].includes(access.role) ? <button onClick={() => setTab("content")}><span>Duyệt nội dung</span><strong>→</strong></button> : null}</section>
-          {access.role === "owner" ? <AccountExpiryPanel /> : null}
-          <section className="boi-overview-boundary"><strong>Ranh giới quản trị</strong><p>Thiết bị học, tiến độ, AI, thanh toán và nội dung vẫn do Bơi ếch sở hữu. Application Management chỉ xác thực thiết bị quản trị và cấp bridge ngắn hạn.</p><button onClick={() => setTab("devices")}>Mở thiết bị & tiến độ</button></section>
-        </> : null}
 
-        {tab === "devices" ? <>
-          <section className="summary-grid"><article><span>Tổng thiết bị</span><strong>{counts.total}</strong><small>Bơi ếch</small></article><article><span>Online</span><strong>{counts.active}</strong><small>Tín hiệu ký số mỗi 60 giây</small></article><article><span>Chờ xử lý</span><strong>{counts.pending}</strong><small>Hồ sơ hoặc thanh toán</small></article><article><span>Nhóm trả phí</span><strong>{counts.paid}</strong><small>Tài khoản 50.000đ</small></article><article><span>Nhóm miễn phí</span><strong>{counts.free}</strong><small>Đã sàng lọc</small></article><article><span>Sửa bản riêng</span><strong>{counts.personalEdit}</strong><small>Không cập nhật máy chủ</small></article><article><span>Sắp/đã hết hạn</span><strong>{counts.expiring + counts.expired}</strong><small>{counts.expired} đã hết hạn</small></article><article><span>Đã khóa</span><strong>{counts.blocked}</strong><small>Không thể truy cập</small></article><article><span>Đã loại bỏ</span><strong>{counts.deleted}</strong><small>Không thể tự đăng ký lại</small></article></section>
-          <section className="operations-inbox"><div><span>Hộp việc cần xử lý</span><strong>Ưu tiên những tài khoản đang chờ quyết định</strong></div><button onClick={() => setFilter("incomplete")}><span>Hồ sơ chưa đủ</span><strong>{counts.incomplete}</strong></button><button onClick={() => setFilter("payment")}><span>Ảnh chuyển khoản</span><strong>{counts.paymentReview}</strong></button><button onClick={() => setFilter("expired")}><span>Tài khoản hết hạn</span><strong>{counts.expired}</strong></button>{["reviewer", "publisher", "owner"].includes(access.role) ? <button onClick={() => setTab("content")}><span>Duyệt nội dung</span><strong>→</strong></button> : null}</section>
+        {tab==="overview" ? (access.role==="owner"
+          ? <BoiOwnerOverview onNavigate={setTab}/>
+          : <div className="boi-basic-overview">
+              <section className="boi-account-metrics">
+                <article><span className="boi-metric-icon blue">▣</span><div><small>Thiết bị BE</small><strong>{deviceMetric(counts.total)}</strong><span>Đã xác minh từ backend</span></div></article>
+                <article><span className="boi-metric-icon green">●</span><div><small>Đang hoạt động</small><strong>{deviceMetric(counts.active)}</strong><span>Thiết bị đã đọc lại</span></div></article>
+                <article><span className="boi-metric-icon amber">◷</span><div><small>Đang chờ</small><strong>{deviceMetric(counts.pending)}</strong><span>Trạng thái thiết bị</span></div></article>
+              </section>
+              <section className="boi-console-card"><h2>Không gian điều hành Bơi Ếch</h2><p>Học viên/giảng viên được phê duyệt bởi cán bộ quản lý theo phạm vi. Khu quản trị này không thay thế luồng duyệt đó.</p><button type="button" onClick={()=>setTab("devices")}>Theo dõi thiết bị và tiến độ →</button></section>
+            </div>) : null}
+
+        <div className="boi-main-contents" role="region" aria-label="Nội dung tab quản trị Bơi Ếch">
+        {tab==="accounts" && access.role==="owner" ? <div className="boi-owner-workspace"><AccountExpiryPanel section="accounts"/></div> : null}
+        {tab==="oversight" && access.role==="owner" ? <div className="boi-owner-workspace"><AccountExpiryPanel section="oversight"/></div> : null}
+        {tab==="policies" && access.role==="owner" ? <div className="boi-owner-workspace"><AccountExpiryPanel section="policies"/></div> : null}
+        {tab==="roles" ? <section className="boi-console-card boi-rbac-panel" aria-label="Ma trận phân quyền đọc-only"><header><div><span>GIẢI THÍCH QUYỀN, KHÔNG PHẢI MÀN HÌNH CẤP QUYỀN</span><h2>Phân tách quyền theo vai trò</h2></div></header>
+          <p>Quyền thực tế luôn do API Bơi Ếch kiểm tra. Bảng này chỉ giải thích phạm vi; không chứa nút cấp quyền.</p>
+          <div className="boi-v18-role-grid" aria-label="Bốn vai trò với trách nhiệm phân tách">
+            <article data-role="owner"><strong>Owner</strong><span>Quản trị hệ thống · duyệt cán bộ</span><small>Quyết định nhạy cảm qua xác minh MFA và API</small></article>
+            <article data-role="manager"><strong>Cán bộ quản lý</strong><span>Điều hành lớp · phòng · lịch</span><small>Duyệt giảng viên, học viên theo phạm vi được cấp</small></article>
+            <article data-role="teacher"><strong>Giảng viên</strong><span>Giảng dạy · phản hồi học viên</span><small>Không có quyền duyệt tài khoản</small></article>
+            <article data-role="learner"><strong>Học viên</strong><span>Học tập · video AI</span><small>Quản lý kết quả và dữ liệu cá nhân</small></article>
+          </div>
+          <div className="boi-owner-table-scroll"><table className="boi-owner-table"><thead><tr><th>Chức năng</th><th>Owner</th><th>Cán bộ</th><th>Giảng viên</th><th>Học viên</th></tr></thead><tbody>
+          <tr><td>Mời, duyệt cán bộ quản lý</td><td>✓</td><td>—</td><td>—</td><td>—</td></tr>
+          <tr><td>Duyệt giảng viên và học viên</td><td>Giám sát</td><td>Theo phạm vi được cấp</td><td>—</td><td>—</td></tr>
+          <tr><td>Giám sát trạng thái đăng ký</td><td>✓</td><td>Theo phạm vi</td><td>—</td><td>—</td></tr>
+          <tr><td>Giảng dạy, quản lý lớp</td><td>—</td><td>Điều phối</td><td>Được giao</td><td>—</td></tr>
+          <tr><td>Học tập, theo dõi cá nhân</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
+          </tbody></table></div></section> : null}
+
+        {deviceRegistry && tab === "devices" ? <section className="boi-console-card boi-reports-workspace" aria-label="Trung tâm kiểm soát thiết bị Account-first">
+          <header className="boi-registry-heading"><div><span>ACCOUNT-FIRST V2 · LIÊN KẾT PHIÊN ĐÃ XÁC MINH</span>
+            <h2>Tài khoản & Khóa trình duyệt</h2>
+            <p>Mỗi liên kết thuộc đúng một tài khoản. Đây là khóa phiên trình duyệt/P-256, không phải mã định danh phần cứng. Không suy diễn trạng thái Online hoặc tiến độ nếu chưa có dữ liệu xác minh.</p>
+          </div><button type="button" onClick={exportDevices} disabled={!devicesVerified}>Xuất CSV liên kết</button></header>
+          {devicesVerified ? <>
+            <BoiOwnerDeviceInsights registry={deviceRegistry} verified={devicesVerified}
+               filter={registryKind} onFilter={setRegistryKind}/>
+            <div className="boi-registry-toolbar">
+              <div className="boi-registry-filters" role="group" aria-label="Lọc trạng thái thiết bị">
+                {([["all","Tất cả"],["approved","Đã tin cậy"],["pending","Chờ xác nhận"],["blocked","Đã thu hồi"]] as const)
+                  .map(([key,title])=><button key={key} type="button" aria-pressed={registryFilter===key}
+                  onClick={()=>setRegistryFilter(key)}>{title}</button>)}
+              </div>
+              <label>Tìm tài khoản hoặc mã liên kết
+                <input type="search" value={registrySearch} onChange={e=>setRegistrySearch(e.target.value)}
+                  placeholder="Tên tài khoản, vai trò, trình duyệt, mã…" aria-label="Tìm tài khoản hoặc liên kết"/>
+              </label>
+            </div>
+            <div className={bindingUi.bulkToolbar} role="group" aria-label="Chọn và xóa liên kết trình duyệt">
+              <span><strong>{registrySelected.length}</strong> đã chọn ·
+                Có thể xóa trực tiếp trạng thái Chờ xác nhận hoặc Đã thu hồi</span>
+              <button type="button" disabled={registryBulkBusy||bindingBusy||
+                !visibleRegistryDevices.some(d=>d.status==="pending"||d.status==="blocked")}
+                onClick={()=>setRegistrySelected(visibleRegistryDevices.filter(d=>d.status==="pending"||d.status==="blocked")
+                  .slice(0,10).map(d=>d.deviceId))}>☑ Chọn tất cả đủ điều kiện (tối đa 10)</button>
+              <button type="button" disabled={registryBulkBusy||!registrySelected.length}
+                onClick={()=>setRegistrySelected([])}>Bỏ chọn</button>
+              <button type="button" className={bindingUi.danger} disabled={registryBulkBusy||!registrySelected.length}
+                onClick={()=>void purgeRegistrySelection(registrySelected)}>⌫ Xóa đã chọn</button>
+              <button type="button" className={bindingUi.danger} disabled={registryBulkBusy||
+                !visibleRegistryDevices.some(d=>d.status==="blocked")}
+                onClick={()=>void purgeRegistrySelection(visibleRegistryDevices.filter(d=>d.status==="blocked")
+                  .slice(0,10).map(d=>d.deviceId))}>Xóa đã thu hồi (tối đa 10/lượt)</button>
+            </div>
+            <label className={bindingUi.reason}>Lý do xử lý và nhật ký Owner
+              <input value={registryBulkReason} maxLength={300} disabled={registryBulkBusy}
+                onChange={event=>setRegistryBulkReason(event.target.value)}/>
+            </label>
+            {registryBulkError?<p role="alert" className={bindingUi.error}>{registryBulkError}</p>:null}
+            {registryBulkSuccess?<p role="status" className={bindingUi.success}>{registryBulkSuccess}</p>:null}
+            <div className="boi-registry-grid" aria-live="polite">
+              {visibleRegistryDevices.map((device,index)=><article key={device.deviceId}
+                className={bindingUi.card} data-status={device.status}>
+                <div className={bindingUi.cardCheck}>
+                  <input type="checkbox" aria-label={`Chọn xóa liên kết của ${device.account?.name||"tài khoản"}`}
+                    checked={registrySelected.includes(device.deviceId)}
+                    disabled={registryBulkBusy||bindingBusy||device.status==="approved"||
+                      (!registrySelected.includes(device.deviceId)&&registrySelected.length>=10)}
+                    onChange={event=>setRegistrySelected(current=>event.target.checked
+                      ? [...current.filter(id=>id!==device.deviceId),device.deviceId].slice(0,10)
+                      : current.filter(id=>id!==device.deviceId))}/>
+                  <button type="button" className={bindingUi.openDetails}
+                    onClick={()=>void inspectBinding(device.deviceId)}
+                    aria-label={`Xem liên kết trình duyệt của ${device.account?.name||"tài khoản chưa khai báo"} ${device.deviceId.slice(0,12)}`}>
+                    <BoiClientDeviceIcon kind={device.clientClass==="phone"?"phone":device.clientClass==="tablet"?"tablet":device.clientClass==="desktop"?"desktop":"unknown"} size={54}/>
+                  </button>
+                </div>
+                <button type="button" className="boi-registry-card" data-status={device.status}
+                  onClick={()=>void inspectBinding(device.deviceId)}
+                  aria-label={`Chi tiết liên kết của ${device.account?.name||"tài khoản chưa khai báo"}`}>
+                <span className="boi-registry-card-copy">
+                  <strong>{device.account?.name||"Tài khoản chưa có tên"}</strong>
+                  <small>{device.account?.role==="manager"?"Cán bộ quản lý":
+                    device.account?.role==="teacher"?"Giảng viên":
+                    device.account?.role==="learner"?"Học viên":"Vai trò chưa xác minh"}
+                    {" · "}{device.clientClass==="phone"?"Điện thoại":
+                    device.clientClass==="tablet"?"iPad / Tablet":device.clientClass==="desktop"?"Laptop / máy tính":"Chưa phân loại"}</small>
+                  {device.account?.role==="learner"?<small>Tiến độ tài khoản: {device.progress
+                    ? `${device.progress.completed}/${device.progress.total} bài được ghi nhận`
+                    : "Chưa có dữ liệu xác minh"} · Không phải tiến độ riêng của trình duyệt</small>:null}
+                  <small>{device.browserLabel||"Chưa cập nhật tên trình duyệt"}
+                    {" · "}{device.status==="approved"?"Đã tin cậy":
+                      device.status==="pending"?"Chờ xác nhận":"Đã thu hồi"}</small>
+                  <code title={device.deviceId}>Liên kết #{index+1} · {device.deviceId.slice(0,12)}…</code>
+                  <small>Xem chi tiết · Quản lý / Thu hồi</small>
+                </span>
+                </button>
+                {device.status!=="approved"?<button type="button" className={bindingUi.quickDelete}
+                  disabled={registryBulkBusy||bindingBusy}
+                  onClick={()=>void purgeRegistrySelection([device.deviceId])}>⌫ Xóa liên kết</button>:null}
+              </article>)}
+            </div>
+            {!visibleRegistryDevices.length?<p role="status" className="boi-no-data">
+              {deviceRegistry.counts.total===0?"Chưa có thiết bị nào được liên kết.":"Không có thiết bị phù hợp bộ lọc."}
+            </p>:null}
+          </> : <p role="status">Chưa xác minh lại được registry thiết bị. Hãy đồng bộ để thử lại, không hiển thị số lượng giả.</p>}
+        </section> : null}
+
+        {bindingId ? <div className="boi-binding-backdrop" role="presentation" onMouseDown={event=>{
+          if(event.target===event.currentTarget&&!bindingBusy)closeBinding();
+        }}>
+          <section id="boi-owner-binding-dialog" className="boi-binding-dialog" role="dialog" aria-modal="true"
+            aria-label="Chi tiết và xử lý liên kết thiết bị" tabIndex={-1}>
+            <header><div><span>OWNER · QUẢN LÝ LIÊN KẾT ACCOUNT-FIRST</span>
+              <h2>Chi tiết thiết bị</h2></div>
+              <button type="button" disabled={bindingBusy} onClick={closeBinding} aria-label="Đóng chi tiết">✕</button></header>
+            {bindingLoading?<p role="status">Đang xác minh dữ liệu trực tiếp từ Bơi Ếch…</p>:null}
+            {bindingError?<p className="boi-binding-error" role="alert">{bindingError}</p>:null}
+            {bindingNotice?<p className="boi-binding-success" role="status">{bindingNotice}</p>:null}
+            {bindingDetail?<div className="boi-binding-body">
+              <div className="boi-binding-identity">
+                <strong>{bindingDetail.account.name||"Tài khoản chưa khai báo tên"}</strong>
+                <span>{bindingDetail.account.role==="manager"?"Cán bộ quản lý":
+                  bindingDetail.account.role==="teacher"?"Giảng viên":
+                  bindingDetail.account.role==="learner"?"Học viên":"Chưa phân loại"} ·
+                  {bindingDetail.status==="approved"?" Đã tin cậy":bindingDetail.status==="pending"?" Chờ xác nhận":" Đã thu hồi"}</span>
+                <code>Mã liên kết: {bindingDetail.bindingId}</code>
+              </div>
+              <dl className="boi-binding-facts">
+                <div><dt>Ngày liên kết</dt><dd>{formatDate(bindingDetail.createdAt)}</dd></div>
+                <div><dt>Ngày đăng ký tài khoản</dt><dd>{formatDate(bindingDetail.account.createdAt)}</dd></div>
+                <div><dt>Đăng nhập</dt><dd>{bindingDetail.account.login||"Chưa có"}</dd></div>
+                <div><dt>Trạng thái tài khoản</dt><dd>{bindingDetail.account.status}</dd></div>
+                <div><dt>Quy trình đăng ký</dt><dd>{bindingDetail.account.onboardingStage||"Chưa có"}</dd></div>
+                <div><dt>Phiên hợp lệ hiện tại</dt><dd>{bindingDetail.dependencies.activeSessions}</dd></div>
+                <div><dt>Phiên lưu trong D1</dt><dd>{bindingDetail.dependencies.sessions}</dd></div>
+                <div><dt>Liên kết khác đã tin cậy</dt><dd>{bindingDetail.dependencies.otherTrustedDevices}</dd></div>
+                <div><dt>Quyền đồng bộ thiết bị</dt><dd>{bindingDetail.dependencies.syncGrants}</dd></div>
+                <div><dt>Sự kiện đồng bộ thiết bị</dt><dd>{bindingDetail.dependencies.syncEvents}</dd></div>
+              </dl>
+              <p className="boi-binding-disclaimer">
+                <strong>Phạm vi xóa:</strong> Thu hồi quyền trước, sau đó xóa vĩnh viễn liên kết, phiên đăng nhập và
+                dữ liệu đồng bộ riêng của thiết bị. <strong>Không xóa hồ sơ tài khoản, kết quả học tập
+                hay nhật ký kiểm toán.</strong> Nếu đây là thiết bị tin cậy cuối cùng, tài khoản sẽ cần
+                quy trình khôi phục thiết bị để truy cập lại.
+              </p>
+              <div className="boi-binding-danger">
+                <h3>{bindingDetail.status==="blocked"?"Xóa sạch bản ghi liên kết":"Thu hồi quyền thiết bị"}</h3>
+                <label>Lý do xử lý (ít nhất 10 ký tự)
+                  <textarea value={bindingReason} maxLength={300} rows={2}
+                    onChange={event=>setBindingReason(event.target.value)} disabled={bindingBusy}/></label>
+                <label>Nhập 6 ký tự cuối của mã liên kết: <strong>{bindingDetail.bindingId.slice(-6)}</strong>
+                  <input value={bindingConfirm} maxLength={6} autoComplete="off"
+                    onChange={event=>setBindingConfirm(event.target.value.trim().toLowerCase())}
+                    disabled={bindingBusy} placeholder="6 ký tự cuối"/></label>
+                <button type="button" className="boi-binding-delete" disabled={bindingBusy||
+                  bindingConfirm!==bindingDetail.bindingId.slice(-6)||bindingReason.trim().length<10}
+                  onClick={()=>void changeBinding(bindingDetail.status==="blocked"?"purge":"revoke")}>
+                  {bindingBusy?"Đang xác minh…":bindingDetail.status==="blocked"?
+                    "Xóa vĩnh viễn liên kết khỏi D1":"Thu hồi quyền và phiên của thiết bị"}
+                </button>
+                <button type="button" className="boi-binding-delete"
+                  disabled={bindingBusy||bindingConfirm!==bindingDetail.bindingId.slice(-6)
+                    ||bindingReason.trim().length<10}
+                  onClick={()=>void changeBinding("ban")}>
+                  Chặn vĩnh viễn khóa thiết bị · Owner MFA
+                </button>
+                <small>Owner xác nhận thủ công từng liên kết. Không tự động xóa hàng loạt.</small>
+              </div>
+            </div>:null}
+            <footer><button type="button" onClick={closeBinding} disabled={bindingBusy}>Đóng</button></footer>
+          </section>
+        </div>:null}
+
+        {tab==="reports" ? <BoiOwnerReportsV18 registry={deviceRegistry}
+           legacy={dashboard?.learningDevices??[]} verified={devicesVerified}
+           onExport={exportDevices} onDevices={()=>setTab("devices")}/> : null}
+
+        {tab === "devices" && !deviceRegistry ? <>
+          <section className="summary-grid"><article><span>Tổng thiết bị</span><strong>{deviceMetric(counts.total)}</strong><small>Bơi ếch</small></article><article><span>Online</span><strong>{deviceMetric(counts.active)}</strong><small>Tín hiệu ký số mỗi 60 giây</small></article><article><span>Chờ xử lý</span><strong>{deviceMetric(counts.pending)}</strong><small>Hồ sơ hoặc thanh toán</small></article><article><span>Nhóm trả phí</span><strong>{deviceMetric(counts.paid)}</strong><small>Tài khoản 50.000đ</small></article><article><span>Nhóm miễn phí</span><strong>{deviceMetric(counts.free)}</strong><small>Đã sàng lọc</small></article><article><span>Sửa bản riêng</span><strong>{deviceMetric(counts.personalEdit)}</strong><small>Không cập nhật máy chủ</small></article><article><span>Sắp/đã hết hạn</span><strong>{deviceMetric(counts.expiring + counts.expired)}</strong><small>{deviceMetric(counts.expired)} đã hết hạn</small></article><article><span>Đã khóa</span><strong>{deviceMetric(counts.blocked)}</strong><small>Không thể truy cập</small></article><article><span>Đã loại bỏ</span><strong>{deviceMetric(counts.deleted)}</strong><small>Không thể tự đăng ký lại</small></article></section>
+          <section className="operations-inbox"><div><span>Hộp việc cần xử lý</span><strong>Ưu tiên những tài khoản đang chờ quyết định</strong></div><button onClick={() => setFilter("incomplete")}><span>Hồ sơ chưa đủ</span><strong>{deviceMetric(counts.incomplete)}</strong></button><button onClick={() => setFilter("payment")}><span>Ảnh chuyển khoản</span><strong>{deviceMetric(counts.paymentReview)}</strong></button><button onClick={() => setFilter("expired")}><span>Tài khoản hết hạn</span><strong>{deviceMetric(counts.expired)}</strong></button>{["reviewer", "publisher", "owner"].includes(access.role) ? <button onClick={() => setTab("content")}><span>Duyệt nội dung</span><strong>→</strong></button> : null}</section>
           <section className="manual-device-card"><div><span>Nhập mã dự phòng</span><strong>Thiết bị mới được quét khi bấm “Cập nhật thiết bị”; danh sách đang có luôn được giữ cố định.</strong><small><b>BE-…</b> là thiết bị học của Bơi ếch. <b>QT-…</b> thuộc Application Management và không được quản trị tại đây.</small></div><label><input value={manualCode} onChange={(event) => setManualCode(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === "Enter") void locateManualCode(); }} placeholder="BE-1234-5678-9ABC-DEF0" aria-label="Mã thiết bị cần tìm" /><button className="button primary" onClick={() => void locateManualCode()}>Tìm thiết bị</button></label></section>
-          <section className="device-toolbar"><div className="filter-pills">{(["all", "active", "pending", "incomplete", "paid", "free", "expired", "blocked"] as const).map((item) => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item === "all" ? "Tất cả" : item === "active" ? "Đang hoạt động" : item === "pending" ? "Chờ xử lý" : item === "incomplete" ? "Chưa nhập thông tin" : item === "paid" ? "Trả phí" : item === "free" ? "Miễn phí" : item === "expired" ? "Hết hạn" : "Đã khóa"}</button>)}</div><div className="report-actions"><button className="button" onClick={exportDevices}>Xuất CSV</button><label><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm tên, mã số, lớp, SĐT hoặc thiết bị" /></label></div></section>
+          <section className="device-toolbar"><div className="filter-pills">{(["all", "active", "pending", "incomplete", "paid", "free", "expired", "blocked"] as const).map((item) => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item === "all" ? "Tất cả" : item === "active" ? "Đang hoạt động" : item === "pending" ? "Chờ xử lý" : item === "incomplete" ? "Chưa nhập thông tin" : item === "paid" ? "Trả phí" : item === "free" ? "Miễn phí" : item === "expired" ? "Hết hạn" : "Đã khóa"}</button>)}</div><div className="report-actions"><button className="button" onClick={exportDevices} disabled={!devicesVerified}>Xuất CSV</button><label><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm tên, mã số, lớp, SĐT hoặc thiết bị" /></label></div></section>
           <section className="laptop-grid">
             {visibleDevices.map((device) => <button key={device.deviceId} className={`account-card ${device.active ? "active" : "idle"} ${device.status} ${device.accessExpired ? "expired" : device.accessExpiringSoon ? "expiring" : ""}`} onClick={() => void openDetail(device)}><Laptop active={device.active} status={device.status} /><div className="account-copy"><span>{device.status === "pending" ? "Hồ sơ mới chờ duyệt" : device.learnerName || device.label || "Chưa gửi hồ sơ"}</span><strong className={device.status === "pending" ? "learner-identity" : undefined}>{device.status === "pending" ? pendingLearnerLabel(device) : device.deviceCode}</strong><small>{device.personRole === "teacher" ? "Giảng viên" : device.personRole === "manager" ? "Cán bộ quản lý" : device.personRole === "learner" ? "Học viên" : "Chưa chọn vai trò"}{device.status !== "pending" && device.personCode ? ` · ${device.personCode}` : ""}</small><small>{device.className ? `${device.className} · ` : ""}{device.accessExpired ? "Đã hết hạn" : device.accessExpiringSoon ? `Sắp hết hạn · ${formatDate(device.accessExpiresAt)}` : device.active ? "Online" : `Offline từ ${formatDate(device.offlineSinceAt)}`}</small>{!device.registrationComplete ? <em className="profile-warning">Chưa nhập đủ thông tin</em> : device.personalEditConfigured ? <em>Bản sửa riêng</em> : null}</div><span className={`group-chip ${device.accessGroup}`}>{paymentStatusLabels[device.paymentStatus]}</span><div className="account-progress"><span><i style={{ width: `${device.completionPercent}%` }} /></span><strong>{device.completionPercent}%</strong></div></button>)}
-            {visibleDevices.length === 0 ? <div className="empty-state"><Laptop active={false} status="pending" /><h3>Chưa có thiết bị phù hợp</h3><p>Thay đổi bộ lọc hoặc chờ người học gửi yêu cầu mới.</p></div> : null}
+            {visibleDevices.length === 0 ? <div className="empty-state"><Laptop active={false} status="pending" /><h3>{devicesVerified?"Chưa có thiết bị phù hợp":"Chưa xác minh danh sách thiết bị"}</h3><p>{devicesVerified?"Thay đổi bộ lọc hoặc chờ hồ sơ mới.":"Kết nối chưa được xác minh. Đọc lại dữ liệu trước khi kết luận danh sách trống."}</p></div> : null}
           </section>
-          {access.role === "owner" ? <DeletedDevicesPanel devices={dashboard?.deletedDevices ?? []} restore={(device, confirmation) => dashboardAction({ action: "manage-learning-device", operation: "restore-deleted-device", targetDeviceId: device.deviceId, confirmDeviceCode: confirmation }, `Đã cho phép ${device.deviceCode} đăng ký lại. Thiết bị sẽ xuất hiện như hồ sơ mới khi mở Site Bơi ếch.`)} /> : null}
+          {access.role === "owner" ? <DeletedDevicesPanel readOnly devices={dashboard?.deletedDevices ?? []} restore={(device, confirmation) => dashboardAction({ action: "manage-learning-device", operation: "restore-deleted-device", targetDeviceId: device.deviceId, confirmDeviceCode: confirmation }, `Đã cho phép ${device.deviceCode} đăng ký lại. Thiết bị sẽ xuất hiện như hồ sơ mới khi mở Site Bơi ếch.`)} /> : null}
         </> : null}
 
-        {tab === "ai" && dashboard?.boiBridge ? <AiControlCenter role={access.role} api={(init) => boiApi<AiControlData>(dashboard.boiBridge, "/api/control/ai", init)} onNotice={setNotice} /> : null}
+        {tab === "ai" && dashboard?.boiBridge ? <>
+          <section className="boi-v18-workflow" aria-label="Điều hành AI trong Bơi Ếch">
+            <span>AI OPS · QUẢN TRỊ CHUYÊN BIỆT</span><h2>Giám sát & điều chỉnh AI</h2>
+            <p>Trạng thái và hành động chỉ có hiệu lực khi Control API xác minh. Phân tích video học viên là công cụ hỗ trợ, không thay thế Giảng viên và giám sát an toàn bơi.</p>
+          </section>
+          <AiControlCenter role={access.role} api={(init) => boiApi<AiControlData>(dashboard.boiBridge, "/api/control/ai", init)} onNotice={setNotice} />
+        </> : null}
 
-        {tab === "content" && dashboard?.boiBridge ? <ContentReviewCenter bridge={dashboard.boiBridge} access={access} automation={dashboard.automation} saveAutomation={(enabled, defaultAccessDays, defaultDeviceLimit) => dashboardAction({ action: "manage-learning-device", operation: "update-automation", enabled, defaultAccessDays, defaultDeviceLimit }, `Đã ${enabled ? "bật" : "tắt"} tự động duyệt; mặc định ${defaultAccessDays} ngày cho tối đa ${defaultDeviceLimit} thiết bị.`)} /> : null}
+        {tab === "content" && dashboard?.boiBridge ? <>
+          <section className="boi-v18-workflow" aria-label="Quy trình duyệt học liệu">
+            <span>CONTENT GOVERNANCE · DÙNG DỮ LIỆU THẬT</span><h2>Duyệt nội dung học liệu</h2>
+            <div className="boi-v18-flow-steps">
+              <b>01 · Đề nghị chỉnh sửa</b><b>02 · Kiểm tra & phản hồi</b>
+              <b>03 · Duyệt đúng quyền</b><b>04 · Phát hành có nhật ký</b>
+            </div>
+            <p>Không đồng nhất bản sửa cục bộ của Giảng viên với bản đã publish. Quyết định phát hành vẫn đi qua API, quyền duyệt và bằng chứng thực tế.</p>
+          </section>
+          <ContentReviewCenter bridge={dashboard.boiBridge} access={access} automation={dashboard.automation} saveAutomation={(enabled, defaultAccessDays, defaultDeviceLimit) => dashboardAction({ action: "manage-learning-device", operation: "update-automation", enabled, defaultAccessDays, defaultDeviceLimit }, `Đã ${enabled ? "bật" : "tắt"} tự động duyệt; mặc định ${defaultAccessDays} ngày cho tối đa ${defaultDeviceLimit} thiết bị.`)} />
+        </> : null}
+        </div>
       </section>
 
       {installPrompt ? <button className="install-fab" onClick={() => void installWebApp()} aria-label="Cài khu quản trị Bơi ếch" title="Cài ứng dụng"><span aria-hidden="true">⇩</span><b>Cài ứng dụng</b></button> : null}
-      {selected && dashboard?.boiBridge ? <DeviceDrawer key={selected.deviceId} device={selected} bridge={dashboard.boiBridge} canManage={["publisher", "owner"].includes(access.role)} canDelete={access.role === "owner"} managementBusy={managementBusy} activityLoading={selectedActivityLoading} close={closeDetail} action={(operation, success, extra = {}) => dashboardAction({ action: "manage-learning-device", operation, targetDeviceId: selected.deviceId, ...extra }, success)} /> : null}
+      {selected && dashboard?.boiBridge ? <DeviceDrawer key={selected.deviceId} device={selected} bridge={dashboard.boiBridge} canManage={false} canDelete={false} managementBusy={managementBusy} activityLoading={selectedActivityLoading} close={closeDetail} action={(operation, success, extra = {}) => dashboardAction({ action: "manage-learning-device", operation, targetDeviceId: selected.deviceId, ...extra }, success)} /> : null}
     </main>{managementAuth ? <AuthenticatorStepUp finish={finishManagementAuth}/> : null}</>
   );
 }

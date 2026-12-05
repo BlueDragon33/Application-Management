@@ -27,12 +27,13 @@ test("Owner mutations require independent readback and session MFA step-up",()=>
 });
 test("account UI is distinct from device expiry and never tells Owner false success",()=>{
  assert.match(panel,/Account First V2/);
- assert.match(panel,/30 ngày từ lần duyệt thứ hai/);
+ assert.match(panel,/3 ngày, giảng viên và học viên 8 ngày/);
  assert.match(panel,/changeBoiDefaultAccountDays/);
  assert.match(panel,/changeBoiAccountDuration/);
  assert.match(panel,/Tạm khóa/);
  assert.match(panel,/Europe\/Moscow/);
- assert.match(center,/access\.role === "owner" \? <AccountExpiryPanel/);
+ assert.match(center,/tab==="policies" && access\.role==="owner"/);
+ assert.match(center,/<AccountExpiryPanel section="policies"/);
  assert.match(client,/if\(response\.verified!==true\)/);
  assert.doesNotMatch(panel,/cloudflare-preview\.server|Cloudflare token hết hạn/);
 });
