@@ -28,3 +28,6 @@ export type CompassDirection = "ONE_ROUND" | "TWO_ROUNDS" | "FINISH_PRODUCT" | "
 export const compassPolicySource: Readonly<{version:string;revision:string}>;
 export const compassDirectionOptions: readonly Readonly<{id:CompassDirection;label:string;stop:string}>[];
 export function compassPromptDraft(input: {repository:string;head:string|null;request:number;mode:CompassDirection;requirements:string;terminalResult:string}): Readonly<{key:string;text:string}> | null;
+
+export type CompassPrompt = Readonly<{key:string;text:string}>;
+export function compassReviewedPrompt(currentDraft: CompassPrompt | null, generated: CompassPrompt | null, editedText: string, reviewed: CompassPrompt | null): Readonly<{valid:boolean;review:CompassPrompt|null;approved:boolean}>;

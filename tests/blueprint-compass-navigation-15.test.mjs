@@ -33,8 +33,8 @@ test("custom context is raw and nonblank replaces default", () => {
 test("existing panel requires explicit generation and review, clears on refresh and inputs", () => {
   const ui=fs.readFileSync(new URL("../app/tools/blueprint-compass/blueprint-compass.tsx",import.meta.url),"utf8");
   assert.ok(ui.includes('useState<CompassDirection>("FINISH_PRODUCT")'));
-  assert.ok(ui.includes("generated.key === currentDraft.key && generated.text === currentDraft.text"));
-  assert.ok(ui.includes("setReviewedKey(null); setGenerated(currentDraft)"));
+  assert.ok(ui.includes("compassReviewedPrompt(currentDraft, generated, editedPrompt, reviewedPrompt)"));
+  assert.ok(ui.includes('setReviewedPrompt(null); setGenerated(currentDraft); setEditedPrompt(currentDraft?.text ?? "")'));
   assert.ok(ui.includes("disabled={!promptReviewed}"));
   assert.ok(ui.includes("invalidatePrompt(); setRequirements(event.target.value)"));
   assert.ok(ui.includes("invalidatePrompt(); setTerminalResult(event.target.value)"));

@@ -126,3 +126,18 @@ export function compassPromptDraft(input) {
     ].join("\n")
   });
 }
+
+/** A local review binds exact edited text to the original immutable observation.
+ * This is a UI handoff guard, not an authorization or executable dispatch token.
+ */
+export function compassReviewedPrompt(currentDraft, generated, editedText, reviewed) {
+  const valid = Boolean(currentDraft && generated &&
+    currentDraft.key === generated.key && currentDraft.text === generated.text);
+  const review = valid && typeof editedText === "string" && editedText.trim()
+    ? Object.freeze({ key: generated.key, text: editedText }) : null;
+  return Object.freeze({
+    valid,
+    review,
+    approved: Boolean(review && reviewed && reviewed.key === review.key && reviewed.text === review.text),
+  });
+}

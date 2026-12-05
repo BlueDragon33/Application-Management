@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import styles from "./blueprint-compass.module.css";
 import BlueprintNeuralOverview from "./blueprint-neural-overview";
 import HubGraphContractAdmission from "./hub-graph-contract-admission";
-import { filterCompassProjects, compassPolicySource, compassDirectionOptions, compassPromptDraft, type CompassDirection } from "../../blueprint-compass-core.mjs";
+import { filterCompassProjects, compassPolicySource, compassDirectionOptions, compassPromptDraft, compassReviewedPrompt, type CompassDirection, type CompassPrompt } from "../../blueprint-compass-core.mjs";
 
 type Project = { id: string; name: string; repository: string; group: string; state: string; summary: string };
 type Row = { number: number; title: string; url: string; draft: boolean; headSha: string | null; labels: string[] };
@@ -19,8 +19,9 @@ export default function BlueprintCompass({ projects }: { projects: Project[] }) 
   const [requirements, setRequirements] = useState("");
   const [terminalResult, setTerminalResult] = useState("");
   const [generated, setGenerated] = useState<ReturnType<typeof compassPromptDraft>>(null);
-  const [reviewedKey, setReviewedKey] = useState<string | null>(null);
-  const invalidatePrompt = () => { setGenerated(null); setReviewedKey(null); };
+  const [editedPrompt, setEditedPrompt] = useState("");
+  const [reviewedPrompt, setReviewedPrompt] = useState<CompassPrompt | null>(null);
+  const invalidatePrompt = () => { setGenerated(null); setEditedPrompt(""); setReviewedPrompt(null); };
   const [selection, setSelection] = useState({ id: projects.find(project => project.id === "software-blueprint-hub")?.id ?? projects[0]?.id ?? "", request: 0 });
   const { id: selected, request: requested } = selection;
   const setSelected = (id: string) => { if (id !== selected) { invalidatePrompt(); setRequirements(""); setTerminalResult(""); } setSelection(current => current.id === id ? current : { id, request: current.request + 1 }); };
@@ -39,8 +40,9 @@ export default function BlueprintCompass({ projects }: { projects: Project[] }) 
     repository: entry.repository, head: observedHead, request: requested,
     mode: direction, requirements, terminalResult,
   }) : null;
-  const directionPrompt = generated && currentDraft && generated.key === currentDraft.key && generated.text === currentDraft.text ? generated : null;
-  const promptReviewed = directionPrompt !== null && reviewedKey === directionPrompt.key;
+  const reviewState = compassReviewedPrompt(currentDraft, generated, editedPrompt, reviewedPrompt);
+  const directionPrompt = reviewState.valid ? generated : null;
+  const promptReviewed = reviewState.approved;
   const visible = useMemo(() => filterCompassProjects(projects, query), [projects, query]);
   const matchingProjectIds = query.trim() ? visible.map(project => project.id) : undefined;
 
@@ -144,13 +146,14 @@ export default function BlueprintCompass({ projects }: { projects: Project[] }) 
             <p>Yêu cầu mặc định khi để trống: Tiếp tục phạm vi sản phẩm đã duyệt đủ điều kiện; sửa lỗi thật và chỉ kiểm định delta.</p>
             <label htmlFor="compass-terminal-result">Kết quả lượt trước (tùy chọn, chưa xác minh)</label>
             <textarea id="compass-terminal-result" rows={2} maxLength={2000} value={terminalResult} onChange={event => { invalidatePrompt(); setTerminalResult(event.target.value); }}/>
-            <button type="button" className={styles.directionSelect} disabled={!currentDraft} onClick={() => { setReviewedKey(null); setGenerated(currentDraft); }}>Tạo prompt tiếp theo</button>
-            {directionPrompt ? <><label htmlFor="compass-direction-prompt">Prompt bàn giao · chỉ đọc, không tự thực thi</label>
-              <textarea id="compass-direction-prompt" rows={8} readOnly value={directionPrompt.text}/>
+            <button type="button" className={styles.directionSelect} disabled={!currentDraft} onClick={() => { setReviewedPrompt(null); setGenerated(currentDraft); setEditedPrompt(currentDraft?.text ?? ""); }}>Tạo prompt tiếp theo</button>
+            {directionPrompt ? <><label htmlFor="compass-direction-prompt">Prompt bàn giao · có thể chỉnh sửa, không tự thực thi</label>
+              <p>Ngữ cảnh nguồn đã ghim: {entry.repository} · <code>{observedHead}</code>. Chỉnh sửa chỉ thay đổi nội dung bàn giao, không thay đổi nguồn hoặc quyền.</p>
+              <textarea id="compass-direction-prompt" rows={8} value={editedPrompt} onChange={event => { setReviewedPrompt(null); setEditedPrompt(event.target.value); }}/>
             </> : <p>{currentDraft ? "Tạo prompt để xem và duyệt nội dung hiện tại." : "UNVERIFIED — cần đọc lại GitHub trước khi tạo prompt có nguồn."}</p>}
             <div className={styles.directionButtons}>
-              <button type="button" disabled={!directionPrompt} aria-pressed={promptReviewed} onClick={() => { if (directionPrompt) setReviewedKey(directionPrompt.key); }}>Duyệt prompt</button>
-              <button type="button" disabled={!promptReviewed} onClick={() => { if (!promptReviewed) return; const field = document.getElementById("compass-direction-prompt"); if (field instanceof HTMLTextAreaElement) { field.focus(); field.select(); } }}>Chọn nội dung để sao chép</button>
+              <button type="button" disabled={!reviewState.review} aria-pressed={promptReviewed} onClick={() => { if (reviewState.review) setReviewedPrompt(reviewState.review); }}>Duyệt prompt</button>
+              <button type="button" disabled={!promptReviewed} onClick={() => { if (!promptReviewed) return; const field = document.getElementById("compass-direction-prompt"); if (field instanceof HTMLTextAreaElement && field.value === reviewState.review?.text) { field.focus(); field.select(); } }}>Chọn nội dung để sao chép</button>
             </div>
             <p>Chỉ duyệt nội dung bàn giao tại máy này, không cấp quyền Agent, nghiệm thu hoặc Publish. Không có transport tự thực thi; sao chép vào phiên làm việc được phép.</p>
           </section>
