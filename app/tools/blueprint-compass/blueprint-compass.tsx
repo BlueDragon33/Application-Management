@@ -4,12 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import styles from "./blueprint-compass.module.css";
 import BlueprintNeuralOverview from "./blueprint-neural-overview";
 import HubGraphContractAdmission from "./hub-graph-contract-admission";
-import { filterCompassProjects, compassPolicySource, compassDirectionOptions, compassPromptDraft, compassReviewedPrompt, type CompassDirection, type CompassPrompt } from "../../blueprint-compass-core.mjs";
+import { filterCompassProjects, compassPolicySource, compassDirectionOptions, compassPromptDraft, compassReviewedPrompt, compassReadbackIssue, type CompassDirection, type CompassPrompt } from "../../blueprint-compass-core.mjs";
 
 type Project = { id: string; name: string; repository: string; group: string; state: string; summary: string };
 type Row = { number: number; title: string; url: string; draft: boolean; headSha: string | null; labels: string[] };
 type Verdict = { status: string; title: string; description: string; nextStep: string; qaPassed: false; productionAuthorized: false };
-type Snapshot = { ok: boolean; repository: string; checkedAt?: string; head?: string | null; branch?: string; pullRequests?: Row[]; issues?: Row[]; verdict: Verdict; error?: string; limitations?: string; evidenceClass?: string; canonicalGateVerified?: false; humanReviewVerified?: false };
+type Snapshot = { ok: boolean; repository: string; projectId?: string; failureCode?: string; checkedAt?: string; head?: string | null; branch?: string; pullRequests?: Row[]; issues?: Row[]; verdict: Verdict; error?: string; limitations?: string; evidenceClass?: string; canonicalGateVerified?: false; humanReviewVerified?: false };
 
 export default function BlueprintCompass({ projects }: { projects: Project[] }) {
   const [guideOpen, setGuideOpen] = useState(false);
@@ -63,22 +63,24 @@ export default function BlueprintCompass({ projects }: { projects: Project[] }) 
   useEffect(() => {
     if (!selected || !repository) return;
     const controller = new AbortController();
+    const fail = (failureCode: string, error: string) => {
+      if (controller.signal.aborted) return;
+      setLoaded({ request: requested, snapshot: { ok: false, repository, projectId: selected, failureCode, error, verdict: {
+        status: "UNVERIFIED", title: "Chưa xác minh", description: "Không có bằng chứng GitHub.",
+        nextStep: error, qaPassed: false, productionAuthorized: false,
+      }}});
+    };
     void fetch(`/api/tools/blueprint-compass?id=${encodeURIComponent(selected)}`,
       { cache: "no-store", signal: controller.signal })
       .then(async response => {
-        const data = await response.json() as Snapshot;
+        const data = await response.json().catch(() => null) as Snapshot | null;
         if (controller.signal.aborted) return;
-        if (!data?.verdict || data.repository !== repository)
-          throw new Error("GitHub readback không trùng dự án đã chọn.");
+        const issue = compassReadbackIssue(response.status, data, repository, selected);
+        if (issue) { fail(issue.code, issue.message); return; }
+        if (!data) { fail("RESPONSE_UNVERIFIED", "Không đọc được dữ liệu API."); return; }
         setLoaded({ request: requested, snapshot: data });
       })
-      .catch(error => {
-        if (controller.signal.aborted) return;
-        setLoaded({ request: requested, snapshot: { ok: false, repository, error: error instanceof Error ? error.message : "Không thể tải dữ liệu", verdict: {
-          status: "UNVERIFIED", title: "Chưa xác minh", description: "Không có bằng chứng GitHub.",
-          nextStep: "Kiểm tra kết nối và đối chiếu HEAD GitHub.", qaPassed: false, productionAuthorized: false,
-        }}});
-      });
+      .catch(() => fail("NETWORK_UNVERIFIED", "Không thể kết nối API. Kiểm tra kết nối rồi đọc lại GitHub."));
     return () => controller.abort();
   }, [selected, requested, repository]);
 
@@ -130,7 +132,7 @@ export default function BlueprintCompass({ projects }: { projects: Project[] }) 
           <p className={styles.summary}>{entry.summary}</p>
           <div className={styles.status}><span>Trạng thái registry: <strong>{entry.state}</strong></span><span>Default branch HEAD: <code>{snapshot?.ok && snapshot.head ? snapshot.head : "UNVERIFIED"}</code></span><span>Nguồn QA: <strong>{snapshot?.evidenceClass ?? "UNVERIFIED"}</strong></span><span>Đối chiếu: <strong>{snapshot?.checkedAt ? new Date(snapshot.checkedAt).toLocaleString("vi-VN") : "UNVERIFIED"}</strong></span></div>
           {snapshot?.verdict ? <article className={styles.verdict} data-status={snapshot.verdict.status}><small>GỢI Ý XỬ LÝ · KHÔNG PHẢI QA APPROVAL</small><h3>{snapshot.verdict.title}</h3><p>{snapshot.verdict.description}</p><strong>Hướng xử lý tiếp</strong><p>{snapshot.verdict.nextStep}</p></article> : <p>Đang xác minh bằng chứng GitHub…</p>}
-          {snapshot?.error ? <div role="alert" className={styles.warning}>GitHub chưa xác minh: {snapshot.error}. Không được suy ra PASS.</div> : null}
+          {snapshot?.error ? <div role="alert" className={styles.warning}>{snapshot.failureCode ?? "UNVERIFIED"} · {snapshot.error} Không được suy ra PASS.</div> : null}
           <section className={styles.directionPanel} aria-labelledby="compass-direction-heading">
             <h3 id="compass-direction-heading">Định hướng thực hiện</h3>
             <p>Nguồn Hiến pháp {compassPolicySource.version} đã công bố · R34–R38. ACTIVE runtime phải được đối chiếu tại Hub. <a href={`https://github.com/BlueDragon33/Software-Blueprint-Hub/blob/${compassPolicySource.revision}/docs/UNIVERSAL-CONSTITUTION.md`} target="_blank" rel="noopener noreferrer">Đọc nguồn đã ghim</a></p>

@@ -31,3 +31,5 @@ export function compassPromptDraft(input: {repository:string;head:string|null;re
 
 export type CompassPrompt = Readonly<{key:string;text:string}>;
 export function compassReviewedPrompt(currentDraft: CompassPrompt | null, generated: CompassPrompt | null, editedText: string, reviewed: CompassPrompt | null): Readonly<{valid:boolean;review:CompassPrompt|null;approved:boolean}>;
+
+export function compassReadbackIssue(status: number, data: unknown, repository: string, projectId: string): Readonly<{code:string;message:string}> | null;

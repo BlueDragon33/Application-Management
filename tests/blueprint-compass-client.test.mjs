@@ -41,10 +41,10 @@ test("selection never displays another project's evidence, including pending and
   const root = createRoot(container);
   const commits = [];
   const capture = () => commits.push({ project: container.querySelector("section[aria-live] h2")?.textContent, text: container.textContent });
-  const snapshot = id => ({ ok: true, repository: projects.find(project => project.id === id).repository,
+  const snapshot = id => ({ ok: true, projectId: id, repository: projects.find(project => project.id === id).repository,
     head: (id === "hub" ? "a" : "b").repeat(40), pullRequests: [], issues: [],
     verdict: { status: "DRAFT_REVIEW", title: `${id}-evidence`, description: `${id}-description`, nextStep: `${id}-next`, qaPassed: false, productionAuthorized: false } });
-  const complete = async read => React.act(async () => read.resolve({ json: async () => snapshot(read.id) }));
+  const complete = async read => React.act(async () => read.resolve({ status: 200, json: async () => snapshot(read.id) }));
   const select = async name => React.act(async () => [...container.querySelectorAll("aside button")]
     .find(button => button.querySelector("strong")?.textContent === name)
     .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));

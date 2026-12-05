@@ -14,6 +14,7 @@ export async function verifyBlueprintCompass(origin, { makeContext, pass, screen
     const page = await context.newPage();
     const errors = [];
     let failReads = false;
+    let readbackStatus = 200;
     page.on("pageerror", error => { errors.push(error.message); console.error("Compass pageerror:", error.message); });
     page.on("console", message => {
       if (message.type() === "error" && /hydrat|<title>|server rendered HTML/i.test(message.text())) {
@@ -34,8 +35,10 @@ export async function verifyBlueprintCompass(origin, { makeContext, pass, screen
         const repository = id === "software-blueprint-hub" ? hub : id === "application-management" ? manager : null;
         if (!repository) return request.abort();
         if (failReads) return request.abort();
-        return request.fulfill({ json: {
-          ok: true, repository, head: (repository === hub ? "a" : "b").repeat(40),
+        if (readbackStatus === 401) return request.fulfill({ status: 401, json: { ok: false, status: "UNAUTHORIZED" } });
+        if (readbackStatus === 400) return request.fulfill({ status: 400, json: { ok: false, status: "UNKNOWN_PROJECT" } });
+        return request.fulfill({ status: readbackStatus, json: {
+          ok: true, projectId: id, repository, head: (repository === hub ? "a" : "b").repeat(40),
           checkedAt: "2026-11-24T00:00:00Z", pullRequests: [], issues: [],
           evidenceClass: "UNSIGNED_GITHUB_METADATA_ONLY", canonicalGateVerified: false,
           humanReviewVerified: false, verdict: { status: "DRAFT_REVIEW", title: "Fixture " + id,
@@ -186,6 +189,22 @@ export async function verifyBlueprintCompass(origin, { makeContext, pass, screen
       await generate.click();
       assert.equal(await copy.isDisabled(), true);
       pass("Blueprint Compass " + width + "px: published-source FINISH_PRODUCT review and handoff invalidation, no release authority", { githubFixture: true });
+      const refreshReadback = detail.getByRole("button", { name: /Đọc lại GitHub/ });
+      for (const [status, code] of [[401, "SESSION_REQUIRED"], [400, "PROJECT_UNVERIFIED"], [503, "RESPONSE_UNVERIFIED"]]) {
+        readbackStatus = status;
+        await refreshReadback.click();
+        await detail.getByRole("alert").filter({ hasText: code }).waitFor();
+        assert.equal(await generate.isDisabled(), true);
+        assert.equal(await copy.isDisabled(), true);
+        assert.equal(await handoff.count(), 0);
+        assert.doesNotMatch(await detail.innerText(), /Fixture application-management/);
+        readbackStatus = 200;
+        await refreshReadback.click();
+        await detail.getByText("Fixture application-management", { exact: true }).waitFor();
+        assert.equal(await generate.isDisabled(), false);
+        assert.equal(await copy.isDisabled(), true);
+      }
+      pass("Blueprint Compass " + width + "px: distinct API readback failures and recovery without stale handoff", { githubFixture: true });
       failReads = true;
       await detail.getByRole("button", { name: /Đọc lại GitHub/ }).click();
       await detail.getByRole("alert").waitFor();

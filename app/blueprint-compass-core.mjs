@@ -141,3 +141,25 @@ export function compassReviewedPrompt(currentDraft, generated, editedText, revie
     approved: Boolean(review && reviewed && reviewed.key === review.key && reviewed.text === review.text),
   });
 }
+
+/** Classify the existing read-only Compass API envelope before using any metadata.
+ * Failure responses cannot enable a handoff, even if their body resembles success.
+ */
+export function compassReadbackIssue(status, data, repository, projectId) {
+  const issue = (code, message) => Object.freeze({ code, message });
+  if (status === 401) return issue("SESSION_REQUIRED", "Phiên đăng nhập không còn hợp lệ. Đăng nhập lại rồi đọc lại GitHub.");
+  if (status === 403) return issue("ACCESS_UNVERIFIED", "Quyền đọc chưa được xác minh. Kiểm tra phiên và quyền hiện hữu.");
+  if (status === 400) return issue("PROJECT_UNVERIFIED", "Dự án chưa được API xác nhận. Kiểm tra danh mục dự án đã chọn.");
+  if (status === 502) {
+    const detail = data?.ok === false && data.repository === repository && data.projectId === projectId && typeof data.error === "string"
+      ? data.error.trim().slice(0, 200) : "";
+    return issue("UPSTREAM_UNVERIFIED", "GitHub chưa xác minh được nguồn. Đọc lại khi nguồn khả dụng." + (detail ? " " + detail : ""));
+  }
+  if (status !== 200) return issue("RESPONSE_UNVERIFIED", "Phản hồi API không xác nhận nguồn. Kiểm tra kết nối rồi đọc lại.");
+  if (data?.repository !== repository || data.projectId !== projectId)
+    return issue("SOURCE_MISMATCH", "GitHub readback không trùng dự án đã chọn.");
+  if (data.ok !== true || typeof data.head !== "string" || !SHA.test(data.head) || /^0{40}$/.test(data.head) ||
+      !data.verdict || data.verdict.qaPassed !== false || data.verdict.productionAuthorized !== false)
+    return issue("RESPONSE_UNVERIFIED", "Dữ liệu nguồn chưa đủ để tạo prompt. Đọc lại GitHub.");
+  return null;
+}
