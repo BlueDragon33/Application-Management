@@ -1,5 +1,7 @@
 /** Cloudflare Worker entry point for Application Management. */
 import handler from "vinext/server/app-router-entry";
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { fetchCourseworkPreviewProof } from "./coursework-proof.mjs";
 import {
   handlePreviewLogin,
   handlePreviewLogout,
@@ -363,4 +365,12 @@ const worker = {
   },
 };
 
+// The public default worker does not route any Coursework proof operations.
+export class CourseworkPreviewProof extends WorkerEntrypoint<Env> {
+  fetch(request: Request) {
+    return fetchCourseworkPreviewProof(request, this.env);
+  }
+}
+
 export default worker;
+
