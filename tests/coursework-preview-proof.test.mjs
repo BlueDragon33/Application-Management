@@ -90,9 +90,16 @@ test("denies re-ordered receipts, unlinked return, and corrupt or augmented reco
     await checkClosed(request("context"),make(value));
   }
 });
-test("the named entrypoint is wired separately from the public default Worker",()=>{
-  const source=readFileSync(new URL("../worker/index.ts",import.meta.url),"utf8");
-  assert.match(source,/export class CourseworkPreviewProof extends WorkerEntrypoint<Env>/);
-  assert.equal(source.match(/fetchCourseworkPreviewProof\(/g)?.length,1);
+test("only the explicit Preview artifact wires the named Cloudflare entrypoint",()=>{
+  const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
+  const source=read("worker/index.ts"), preview=read("worker/preview-entry.ts");
+  assert.doesNotMatch(source,/cloudflare:workers|CourseworkPreviewProof|coursework-proof\.mjs/);
   assert.match(source,/export default worker/);
+  assert.match(preview,/export \{ default \} from "\.\/index"/);
+  assert.match(preview,/export class CourseworkPreviewProof extends WorkerEntrypoint/);
+  assert.equal(preview.match(/fetchCourseworkPreviewProof\(/g)?.length,1);
+  assert.match(read("wrangler.cloudflare.example.jsonc"),/"main": "\.\/worker\/preview-entry\.ts"/);
+  assert.match(read("wrangler.production.example.jsonc"),/"main": "\.\/worker\/index\.ts"/);
+  assert.match(read("wrangler.local.jsonc"),/"main": "\.\/worker\/index\.ts"/);
+  assert.match(read("vite.config.ts"),/main: "\.\/worker\/index\.ts"/);
 });

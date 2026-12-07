@@ -1,12 +1,17 @@
 # M06 Coursework: private Preview proof source for one case
 
-The existing AM Worker exports **CourseworkPreviewProof**. Its default HTTP
-handler is unchanged. Connect only the verified BP-00 Preview caller, using
+Only the explicitly selected Cloudflare Preview entry exports
+**CourseworkPreviewProof**. The common AM entry, ordinary Node CI build and
+Production do not import the Cloudflare-only module. The default HTTP
+handler remains unchanged. Connect only the verified BP-00 Preview caller, using
 a Cloudflare Service Binding to that named entrypoint. The entrypoint does not
 inherit caller login; the Hub must authenticate the real caller and authorize
 the user before it sets principalId, never copy principalId from a browser
 request. There is deliberately no Internet endpoint, DB migration, generic
-backup intake, deploy change or binding configuration in this patch.
+backup intake, active deployment, approval change or secret/binding provisioning in this patch.
+The ordinary artifact still validates by direct Node import. The explicit
+Preview artifact validates in an isolated Workerd probe; missing proof
+configuration must return 404 on the named service, never a public success.
 
 This serves exactly one scoped proof snapshot. It serves neither a user's
 IndexedDB data nor a browser-provided PASS. It is off without the Preview
