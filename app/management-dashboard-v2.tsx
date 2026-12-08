@@ -114,6 +114,13 @@ function standaloneCenter(user: { displayName: string; email: string }): CenterB
 const systemTools: readonly SystemTool[] = [
   { ...russianTimeTrainerTool, note: russianTimeTrainerTool.description },
   {
+    id: "tool-vietnam-music",
+    name: "Giai điệu Việt Nam · Мелодии Вьетнама",
+    href: "/tools/vietnam-music",
+    category: "Tool",
+    note: "Trình chiếu 8 tiết mục Việt–Nga, nạp gói lời tam ngữ và video riêng tại thiết bị; không tải media lên server.",
+  },
+  {
     id: "tool-russian-daily",
     name: "Russian Daily · Lịch học & từ vựng",
     href: "/tools/russian-daily",
