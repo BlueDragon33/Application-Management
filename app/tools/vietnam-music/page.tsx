@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 
 export default async function MusicPresentationPage() {
   const user = await requireChatGPTUser("/tools/vietnam-music");
-  return <Presentation key={user.userId} />;
+  return <Presentation key={user.userId} storageScope={user.userId} />;
 }
