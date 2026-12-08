@@ -29,3 +29,5 @@
 .vnm-present.vnm-root .vnm-setup,.vnm-present .vnm-transcript{display:none}
 .vnm-present .vnm-main{margin:auto;max-width:1200px}
 @media(max-width:820px){.vnm-grid{grid-template-columns:1fr}.vnm-grid section{grid-area:1/1}.vnm-grid aside{grid-area:2/1}.vnm-tiles{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}}
+.vnm-grid aside .vnm-offline{margin:12px 0 0;background:#222e45;color:#d9ecff}
+.vnm-grid aside .vnm-offline[aria-pressed=true]{border-color:#ffd782;color:#ffdc91}

@@ -39,19 +39,25 @@ test("starter catalog lists all eight without containing any private lyrics",asy
  assert.equal(p[7].compilation,true);
 });
 
-test("protected seed exposes the real program to the designated account only",async()=>{
- const {gzipSync}=await import("node:zlib");
- const path=new URL("../app/tools/vietnam-music/private-program.ts",import.meta.url);
- const moduleUrl="data:text/javascript;base64,"+Buffer.from(outputText).toString("base64");
- const source=readFileSync(path,"utf8").replace('"./presentation-model"',JSON.stringify(moduleUrl));
+test("D1 stores only a validated programme and reads only the authorized account partition",async()=>{
+ const {DatabaseSync}=await import("node:sqlite");
+ const db=new DatabaseSync(":memory:");
+ db.exec("CREATE TABLE control_accounts(email TEXT PRIMARY KEY, role TEXT, status TEXT); INSERT INTO control_accounts VALUES('owner@example.invalid','owner','active'),('viewer@example.invalid','viewer','active');");
+ const migration=process.env.MUSIC_D1_MIGRATION;
+ db.exec(migration?readFileSync(migration,"utf8"):"CREATE TABLE vietnam_music_programs(owner_email TEXT PRIMARY KEY, program_json TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);");
+ const adapter={prepare(sql){return {bind(...args){const s=db.prepare(sql);return {first:async()=>s.get(...args)??null,run:async()=>s.run(...args)};}};}};
+ const modelUrl="data:text/javascript;base64,"+Buffer.from(outputText).toString("base64");
+ const source=readFileSync(new URL("../app/tools/vietnam-music/program-d1.ts",import.meta.url),"utf8").replace('"./presentation-model"',JSON.stringify(modelUrl));
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
- const {readPrivateProgram}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ const {loadCloudProgram,saveCloudProgram}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
  const data=process.env.PROGRAM?JSON.parse(readFileSync(process.env.PROGRAM,"utf8")):fixture();
- const pieces=gzipSync(JSON.stringify(data)).toString("base64").match(/.{1,4000}/g);
- assert.ok(pieces.length<=4);
- const env={VNM_PROGRAM_OWNER:"test-owner@example.invalid",...Object.fromEntries(pieces.map((p,i)=>["VNM_PROGRAM_"+(i+1),p]))};
- assert.equal(await readPrivateProgram("other@example.invalid",env),undefined);
- assert.equal(await readPrivateProgram("",env),undefined);
- assert.equal(await readPrivateProgram("test-owner@example.invalid",{...env,VNM_PROGRAM_1:"bad!!"}),undefined);
- assert.deepEqual(await readPrivateProgram("test-owner@example.invalid",env),readProgram(data));
+ assert.equal(await loadCloudProgram(adapter,"owner@example.invalid"),undefined);
+ assert.equal(await saveCloudProgram(adapter,"viewer@example.invalid",JSON.stringify(data)),false);
+ assert.equal(await saveCloudProgram(adapter,"owner@example.invalid",JSON.stringify(data)),true);
+ assert.equal(await saveCloudProgram(adapter,"owner@example.invalid","{}"),false);
+ assert.equal(await loadCloudProgram(adapter,"viewer@example.invalid"),undefined);
+ assert.deepEqual(await loadCloudProgram(adapter,"OWNER@example.invalid"),readProgram(data));
+ db.exec("UPDATE control_accounts SET status='inactive' WHERE role='owner'");
+ assert.equal(await loadCloudProgram(adapter,"owner@example.invalid"),undefined);
+ db.close();
 });
