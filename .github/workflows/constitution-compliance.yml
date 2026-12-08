@@ -14,7 +14,8 @@ jobs:
     uses: BlueDragon33/Software-Blueprint-Hub/.github/workflows/constitution-compliance.yml@main
 
   dependency-sovereignty:
-    name: Constitution 1.5 Application Management dependency sovereignty
+    # Retain the protected ruleset check context; assertions below enforce 1.5.0.
+    name: Constitution 1.3 Application Management dependency sovereignty
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
