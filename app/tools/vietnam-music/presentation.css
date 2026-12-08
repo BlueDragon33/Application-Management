@@ -33,3 +33,5 @@
 .vnm-grid aside .vnm-offline[aria-pressed=true]{border-color:#ffd782;color:#ffdc91}
 
 .vnm-tiles .vnm-index{grid-row:span 2}.vnm-tiles small{grid-column:2}.vnm-grid.vnm-playlist-collapsed{grid-template-columns:minmax(0,1fr)}.vnm-grid aside[hidden]{display:none}
+
+.vnm-list-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.vnm-grid aside .vnm-list-heading button,.vnm-grid aside .vnm-order-actions button{width:auto;margin:0}.vnm-track{min-width:0}.vnm-order-actions{display:flex;gap:6px;margin:5px 0}.vnm-root .vnm-order-actions button{display:inline-flex;align-content:center;min-height:44px}

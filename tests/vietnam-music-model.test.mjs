@@ -5,7 +5,7 @@ import ts from "typescript";
 
 const text=readFileSync(new URL("../app/tools/vietnam-music/presentation-model.ts",import.meta.url),"utf8");
 const {outputText}=ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {lineAt,normalizeTiming,orderedIds,readProgram,readTimings,starterProgram}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+const {lineAt,normalizeTiming,orderedIds,readProgram,readTimings,starterProgram,readPlayOrder,movePlayOrder,adjacentTrack}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
 
 const counts=[0,0,40,35,29,13,39,0];
 const fixture=()=>orderedIds.map((id,i)=>({id,title:"Bài "+i,ru:"Песня "+i,lines:Array.from({length:counts[i]},()=>({vi:"Lời",ru:"Текст",en:"Text"}))}));
@@ -107,4 +107,17 @@ test("playlist has a single column and a stateful accessible collapse control",(
   assert.match(tsx,/aria-controls="vnm-playlist" aria-expanded=\{playlistOpen\}/);
   assert.match(tsx,/id="vnm-playlist" hidden=\{!playlistOpen\}/);
   assert.match(tsx,/videoId: onlineVideoId/);
+});
+
+test("playlist defaults Russian then Vietnamese, and safely saves only a complete order",()=>{
+ const original=[0,1,2,3,4,5,6,7];
+ assert.deepEqual(readPlayOrder(null),original);
+ assert.deepEqual(readPlayOrder([0,1,1,3,4,5,6,7]),original);
+ const changed=movePlayOrder(original,3,-1);
+ assert.deepEqual(changed,[0,1,3,2,4,5,6,7]);
+ assert.deepEqual(readPlayOrder(JSON.parse(JSON.stringify(changed))),changed);
+ assert.equal(adjacentTrack(changed,1,1),3);
+ assert.equal(adjacentTrack(changed,3,-1),1);
+ assert.equal(adjacentTrack(changed,7,1),undefined);
+ assert.deepEqual(movePlayOrder(changed,0,-1),changed);
 });

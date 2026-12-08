@@ -6,7 +6,6 @@ export const defaults = (): Timing => ({ intro: 10, offset: 0, start: 0, marks: 
 export const localNames = ["01-ho-chi-minh-russian.mp4", "02-ho-chi-minh-vietnamese.mp4"];
 export const orderedIds = ["local-ru", "local-vi", "INQ20VdF9uQ", "Fak4b2xRkRc", "RaoiaQ4vwk4", "zVrysQeeETM", "gItJ-yL0Hvs", "neqz6czdqCM"];
 export const hoChiMinhVietnameseVideoId = "ycPd3nJW1nc";
-export const firstOnlineIndex = 1;
 const hoChiMinhVietnameseTitle = "Bài ca Hồ Chí Minh · Anh Tú, Hòa Minzy và các nghệ sĩ";
 const videoIdFor = (id: string) => id === "local-ru" ? undefined : id === "local-vi" ? hoChiMinhVietnameseVideoId : id;
 const counts = [0, 0, 40, 35, 29, 13, 39, 0];
@@ -86,4 +85,22 @@ export function cueLineAt(cue:LyricCue|undefined,duration:number,time:number) {
   let i=cue.starts.length-1;
   while(i>=0&&cue.starts[i]>time)i--;
   return i;
+}
+
+export function readPlayOrder(value: unknown): number[] {
+  const fallback=orderedIds.map((_,i)=>i);
+  if(!Array.isArray(value)||value.length!==fallback.length||
+    value.some(i=>!Number.isInteger(i)||i<0||i>=fallback.length)||new Set(value).size!==fallback.length) return fallback;
+  return [...value];
+}
+export function adjacentTrack(order:number[],track:number,delta:-1|1):number|undefined {
+  const index=order.indexOf(track);
+  return index<0?undefined:order[index+delta];
+}
+export function movePlayOrder(order:number[],track:number,delta:-1|1):number[] {
+  const index=order.indexOf(track), next=index+delta;
+  if(index<0||next<0||next>=order.length)return order;
+  const copy=[...order];
+  [copy[index],copy[next]]=[copy[next],copy[index]];
+  return copy;
 }
