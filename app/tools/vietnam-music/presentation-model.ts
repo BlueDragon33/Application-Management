@@ -1,6 +1,6 @@
 export type Line = { vi: string; ru: string; en: string };
 export type Song = { id: string; title: string; ru: string; lines: Line[]; media?: string; videoId?: string; compilation?: boolean; cue?: LyricCue };
-export type LyricCue = { videoId:string; duration:number; starts:number[] };
+export type LyricCue = { videoId:string; duration:number; starts:number[]; ends?:number[] };
 export type Timing = { intro: number; offset: number; start: number; marks: Record<string, number> };
 export const defaults = (): Timing => ({ intro: 10, offset: 0, start: 0, marks: {} });
 export const localNames = ["01-ho-chi-minh-russian.mp4", "02-ho-chi-minh-vietnamese.mp4"];
@@ -75,7 +75,9 @@ export function readCue(value:unknown, videoId:string, count:number):LyricCue|un
   const duration=value.duration;
   const starts=value.starts;
   if(starts.some((v,i)=>typeof v!=="number"||!Number.isFinite(v)||v<0||v>=duration||(i>0&&v<=starts[i-1])))return;
-  return {videoId,duration,starts:[...starts]};
+  const ends=value.ends;
+  if(ends!==undefined&&(!Array.isArray(ends)||ends.length!==count||ends.some((v,i)=>typeof v!=="number"||!Number.isFinite(v)||v<=starts[i]||v>(starts[i+1]??duration))))return;
+  return {videoId,duration,starts:[...starts],...(Array.isArray(ends)?{ends:[...ends]}:{})};
 }
 export function cueMatches(cue:LyricCue|undefined,duration:number) {
   return !!cue && Number.isFinite(duration) && duration>0 && Math.abs(cue.duration-duration)<=1;
@@ -84,7 +86,7 @@ export function cueLineAt(cue:LyricCue|undefined,duration:number,time:number) {
   if(!cue||!cueMatches(cue,duration)||!Number.isFinite(time)||time<0)return -1;
   let i=cue.starts.length-1;
   while(i>=0&&cue.starts[i]>time)i--;
-  return i;
+  return i>=0&&time<(cue.ends?.[i]??duration)?i:-1;
 }
 
 export function readPlayOrder(value: unknown): number[] {

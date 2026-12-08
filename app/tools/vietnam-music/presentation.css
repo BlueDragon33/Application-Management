@@ -35,3 +35,21 @@
 .vnm-tiles .vnm-index{grid-row:span 2}.vnm-tiles small{grid-column:2}.vnm-grid.vnm-playlist-collapsed{grid-template-columns:minmax(0,1fr)}.vnm-grid aside[hidden]{display:none}
 
 .vnm-list-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.vnm-grid aside .vnm-list-heading button,.vnm-grid aside .vnm-order-actions button{width:auto;margin:0}.vnm-track{min-width:0}.vnm-order-actions{display:flex;gap:6px;margin:5px 0}.vnm-root .vnm-order-actions button{display:inline-flex;align-content:center;min-height:44px}
+
+/* Presentation frame: picture and lyrics stay together; settings sit below. */
+.vnm-stage{border:1px solid #57617a;border-radius:20px;overflow:hidden;background:#0b0f18;box-shadow:0 12px 30px #04060b80,inset 0 1px 0 #f6d89429;margin:12px 0 14px}
+.vnm-stage-rail{display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:9px clamp(10px,2vw,20px);background:linear-gradient(90deg,#26324b,#161c2e);border-bottom:1px solid #51607a;color:#f5dfad;font-size:clamp(10px,1.3vw,12px);font-weight:750;letter-spacing:.1em}
+.vnm-stage-rail i{display:inline-block;width:7px;height:7px;margin:0 6px 1px 0;border-radius:50%;background:#ffe0a2;box-shadow:0 0 10px #ffe0a25c}
+.vnm-stage .vnm-media{margin:0 auto;border-radius:0;max-height:46vh}
+.vnm-stage .vnm-caption{margin:0;border:0;border-radius:0;border-top:1px solid #374862;background:radial-gradient(ellipse at 50% 0%,#1d2b42,#101625 75%);padding:clamp(10px,2vw,20px);min-height:clamp(90px,17vh,155px)}
+.vnm-stage .vnm-caption small{font-size:clamp(13px,1.3vw,16px);color:#c9d4e5}
+.vnm-player-controls{padding:9px 0 6px}
+.vnm-present .vnm-stage .vnm-media{max-height:53dvh}
+.vnm-present .vnm-stage .vnm-media.vnm-no-lyrics{max-height:73dvh}
+.vnm-present .vnm-stage .vnm-caption{min-height:clamp(100px,17dvh,175px)}
+.vnm-present .vnm-now{padding:0 0 7px}.vnm-present .vnm-now h2{font-size:clamp(20px,3vw,37px)}
+@media(max-width:500px){.vnm-stage{border-radius:14px}.vnm-stage .vnm-caption{min-height:90px}}
+
+.vnm-present.vnm-root{padding:clamp(10px,1.8vw,22px)}.vnm-present header{margin-bottom:10px;padding-bottom:8px}.vnm-present header h1{font-size:clamp(21px,2.4vw,30px)}.vnm-present header a{display:none}.vnm-present .vnm-stage .vnm-media{max-height:43dvh}.vnm-present .vnm-stage .vnm-media.vnm-no-lyrics{max-height:65dvh}
+
+.vnm-present .vnm-stage .vnm-caption{line-height:1.16;padding-block:12px}.vnm-present .vnm-stage .vnm-media:not(.vnm-no-lyrics){max-height:38dvh}.vnm-present .vnm-now p{margin-top:2px}

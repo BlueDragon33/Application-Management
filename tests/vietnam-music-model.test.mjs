@@ -121,3 +121,17 @@ test("playlist defaults Russian then Vietnamese, and safely saves only a complet
  assert.equal(adjacentTrack(changed,7,1),undefined);
  assert.deepEqual(movePlayOrder(changed,0,-1),changed);
 });
+
+test("timed lyrics disappear in instrumental gaps and at the last cue end",async()=>{
+ const model=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+ const data=fixture(), id=orderedIds[2];
+ const starts=Array.from({length:40},(_,i)=>26+i*5),ends=starts.map(x=>x+3);
+ data[2].cue={videoId:id,duration:320,starts,ends};
+ const cue=model.readProgram(data)[2].cue;
+ assert.equal(model.cueLineAt(cue,320,26),0);
+ assert.equal(model.cueLineAt(cue,320,29),-1);
+ assert.equal(model.cueLineAt(cue,320,31),1);
+ assert.equal(model.cueLineAt(cue,320,224),-1);
+ data[2].cue.ends[0]=32;
+ assert.equal(model.readProgram(data)[2].cue,undefined);
+});
