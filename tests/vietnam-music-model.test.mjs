@@ -43,9 +43,13 @@ test("D1 stores only a validated programme and reads only the authorized account
  const {DatabaseSync}=await import("node:sqlite");
  const db=new DatabaseSync(":memory:");
  db.exec("CREATE TABLE control_accounts(email TEXT PRIMARY KEY, role TEXT, status TEXT); INSERT INTO control_accounts VALUES('owner@example.invalid','owner','active'),('viewer@example.invalid','viewer','active');");
- const migration=process.env.MUSIC_D1_MIGRATION;
- db.exec(migration?readFileSync(migration,"utf8"):"CREATE TABLE vietnam_music_programs(owner_email TEXT PRIMARY KEY, program_json TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);");
- const adapter={prepare(sql){return {bind(...args){const s=db.prepare(sql);return {first:async()=>s.get(...args)??null,run:async()=>s.run(...args)};}};}};
+ db.exec(readFileSync(new URL("../drizzle/0020_vietnam_music_programs.sql",import.meta.url),"utf8"));
+ // Node 22.13 treats SQLite's ?NNN tokens as named. D1 bind remains positional.
+ const adapter={prepare(sql){return {bind(...args){
+   const stmt=db.prepare(sql);
+   const bindings=Object.fromEntries(args.map((value,i)=>["?"+(i+1),value]));
+   return {first:async()=>stmt.get(bindings)??null,run:async()=>stmt.run(bindings)};
+ }};}};
  const modelUrl="data:text/javascript;base64,"+Buffer.from(outputText).toString("base64");
  const source=readFileSync(new URL("../app/tools/vietnam-music/program-d1.ts",import.meta.url),"utf8").replace('"./presentation-model"',JSON.stringify(modelUrl));
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
