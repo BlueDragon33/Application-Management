@@ -5,7 +5,7 @@ import ts from "typescript";
 
 const text=readFileSync(new URL("../app/tools/vietnam-music/presentation-model.ts",import.meta.url),"utf8");
 const {outputText}=ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {lineAt,normalizeTiming,orderedIds,readProgram,readTimings}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+const {lineAt,normalizeTiming,orderedIds,readProgram,readTimings,starterProgram}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
 
 const counts=[0,0,40,35,29,13,39,0];
 const fixture=()=>orderedIds.map((id,i)=>({id,title:"Bài "+i,ru:"Песня "+i,lines:Array.from({length:counts[i]},()=>({vi:"Lời",ru:"Текст",en:"Text"}))}));
@@ -82,4 +82,29 @@ test("verified lyrics use complete cues only for the exact recording and timing"
  assert.equal(model.readProgram(data)[2].cue,undefined);
  data[2].cue={videoId:id,duration:320,starts:[26,31]};
  assert.equal(model.readProgram(data)[2].cue,undefined);
+});
+
+const app=(file)=>readFileSync(new URL("../app/tools/vietnam-music/"+file,import.meta.url),"utf8");
+test("existing 8-track packs keep their keys and route the Vietnamese entry to one exact YouTube video",()=>{
+  const old=fixture().map((s,i)=>({...s,videoId:"untrusted",media:i<2?"old.mp4":undefined}));
+  const songs=readProgram(old);
+  assert.equal(songs[0].id,"local-ru");
+  assert.equal(songs[0].media,"01-ho-chi-minh-russian.mp4");
+  assert.equal(songs[1].id,"local-vi");
+  assert.equal(songs[1].videoId,"ycPd3nJW1nc");
+  assert.equal(songs[1].media,undefined);
+  assert.equal(songs[2].id,"INQ20VdF9uQ");
+  assert.equal(songs[2].videoId,"INQ20VdF9uQ");
+  assert.equal(songs.flatMap(s=>s.lines).length,156);
+  assert.equal(starterProgram()[1].videoId,songs[1].videoId);
+});
+test("playlist has a single column and a stateful accessible collapse control",()=>{
+  const css=app("presentation.css");
+  const tiles=[...css.matchAll(/\.vnm-tiles\{[^}]*grid-template-columns:([^;}]+)/g)];
+  assert.ok(tiles.length);
+  assert.ok(tiles.every(m=>m[1]==="minmax(0,1fr)"));
+  const tsx=app("presentation.tsx");
+  assert.match(tsx,/aria-controls="vnm-playlist" aria-expanded=\{playlistOpen\}/);
+  assert.match(tsx,/id="vnm-playlist" hidden=\{!playlistOpen\}/);
+  assert.match(tsx,/videoId: onlineVideoId/);
 });

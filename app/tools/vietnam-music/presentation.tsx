@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { defaults, lineAt, cueLineAt, cueMatches, localNames, normalizeTiming, orderedIds, readProgram, readTimings, starterProgram } from "./presentation-model";
+import { defaults, lineAt, cueLineAt, cueMatches, firstOnlineIndex, localNames, normalizeTiming, orderedIds, readProgram, readTimings, starterProgram } from "./presentation-model";
 import type { Song, Timing } from "./presentation-model";
 import { localMedia } from "./device-media";
 import "./presentation.css";
@@ -10,7 +10,7 @@ import "./presentation.css";
 type Player = { destroy(): void; playVideo(): void; pauseVideo(): void; seekTo(t: number, allow: boolean): void; getCurrentTime(): number; getDuration(): number };
 type YoutubeAPI = { Player: new (target: HTMLElement, options: { videoId: string; playerVars: Record<string, string | number>; events: { onReady: () => void; onError: (event: { data: number }) => void; onStateChange: (event: { data: number }) => void } }) => Player };
 type YoutubeWindow = Window & { YT?: YoutubeAPI; onYouTubeIframeAPIReady?: () => void };
-const firstOnline = localNames.length;
+const firstOnline = firstOnlineIndex;
 const storageBase = "am:vn-music:v1:";
 const fmt = (n: number) => Math.floor(Math.max(0,n)/60) + ":" + String(Math.floor(Math.max(0,n)%60)).padStart(2,"0");
 
@@ -20,18 +20,23 @@ export default function Presentation({storageScope,initialProgram,saveProgram}: 
   const [media,setMedia]=useState<Record<string,string>>({}), [timings,setTimings]=useState<Record<string,Timing>>({});
   const [ready,setReady]=useState(false), [time,setTime]=useState(0), [duration,setDuration]=useState(0), [playing,setPlaying]=useState(false);
   const [lyricMode,setLyricMode]=useState<"verified"|"estimated"|"manual">("verified"), [present,setPresent]=useState(false), [autoNext,setAutoNext]=useState(false);
+  const [playlistOpen,setPlaylistOpen]=useState(true);
   const [langs,setLangs]=useState({vi:true,ru:true,en:true}), [message,setMessage]=useState("");
   const root=useRef<HTMLDivElement>(null), mount=useRef<HTMLDivElement>(null), video=useRef<HTMLVideoElement>(null), player=useRef<Player|null>(null);
   const mediaUrls=useRef<Record<string,string>>({}), auto=useRef(false);
-  const song=songs[index], songId=song?.id, src=song?media[song.id]:undefined;
+  const [useLocalVietnamese,setUseLocalVietnamese]=useState(false);
+  const song=songs[index], songId=song?.id;
+  const localSource=songId?media[songId]:undefined;
+  const src=songId==="local-vi"&&!useLocalVietnamese?undefined:localSource;
   const cfg=(songId?timings[songId]:undefined)??defaults();
   const [onlineId,setOnlineId]=useState<string|null>(null);
   const [loaded,setLoaded]=useState(false), [playerReady,setPlayerReady]=useState(false);
-  const online=!!songId && !song?.media && !src && onlineId===songId;
+  const onlineVideoId=song?.videoId;
+  const online=!!onlineVideoId && !src && onlineId===songId;
   const count=songs.length;
   const selectSong=useCallback((next:number)=>{
     setIndex(next);setLine(-1);setLyricMode("verified");setTime(0);setDuration(0);setPlaying(false);
-    setOnlineId(null);setReady(false);setPlayerReady(false);
+    setOnlineId(null);setReady(false);setPlayerReady(false);setUseLocalVietnamese(false);
   },[]);
   const cue=online?song?.cue:undefined;
   const activeLine=lyricMode==="estimated"?lineAt(cfg,song?.lines.length??0,duration,time):lyricMode==="manual"?line:cueLineAt(cue,duration,time);
@@ -67,15 +72,15 @@ export default function Presentation({storageScope,initialProgram,saveProgram}: 
     return()=>{window.clearInterval(timer);window.clearTimeout(deadline);script?.removeEventListener("error",onError);};
   },[online]);
   useEffect(()=>{
-    const w=window as YoutubeWindow; if(!songId||!online||!ready||!mount.current||!w.YT?.Player)return;
+    const w=window as YoutubeWindow; if(!onlineVideoId||!online||!ready||!mount.current||!w.YT?.Player)return;
     const container=mount.current, target=document.createElement("div");container.replaceChildren(target);let live=true;
-    const p=new w.YT.Player(target,{videoId:songId,playerVars:{origin:location.origin,playsinline:1,autoplay:1,rel:0},events:{
+    const p=new w.YT.Player(target,{videoId: onlineVideoId,playerVars:{origin:location.origin,playsinline:1,autoplay:1,rel:0},events:{
       onReady:()=>{if(live)setPlayerReady(true)},
       onError:e=>{if(live){setPlayerReady(false);setOnlineId(null);setMessage("YouTube lỗi "+e.data+". Mở link riêng hoặc dùng nguồn trên máy.")}},
       onStateChange:e=>{if(!live)return;setPlaying(e.data===1);if(e.data===0&&auto.current&&index>=firstOnline&&index+1<count)selectSong(index+1)}
     }});player.current=p;
     return()=>{live=false;player.current=null;try{p.destroy()}catch{}container.replaceChildren()};
-  },[songId,online,ready,index,count,selectSong]);
+  },[onlineVideoId,online,ready,index,count,selectSong]);
   useEffect(()=>{const t=window.setInterval(()=>{try{const v=video.current,p=player.current;if(v){setTime(v.currentTime||0);setDuration(Number.isFinite(v.duration)?v.duration:0);setPlaying(!v.paused)}else if(p){setTime(p.getCurrentTime()||0);setDuration(p.getDuration()||0)}}catch{}},180);return()=>clearInterval(t)},[]);
   useEffect(()=>{const change=()=>{if(!document.fullscreenElement)setPresent(false)};document.addEventListener("fullscreenchange",change);return()=>document.removeEventListener("fullscreenchange",change)},[]);
   function save(next:Timing){if(!song)return;const data={...timings,[song.id]:normalizeTiming(next,song.lines.length)};setTimings(data);try{localStorage.setItem(key,JSON.stringify(data))}catch{setMessage("Không lưu được mốc lời trên thiết bị này.")}}
@@ -96,14 +101,15 @@ export default function Presentation({storageScope,initialProgram,saveProgram}: 
   }
   const current=song?.lines[activeLine];
   return <div ref={root} className={"vnm-root"+(present?" vnm-present":"")}>
-    <header><div><small>VIỆT NAM · РОССИЯ</small><h1>Giai điệu Việt Nam · Мелодии Вьетнама</h1></div><div className="vnm-bar"><Link href="/">App-Management</Link><button type="button" onClick={()=>void fullscreen()}>{present?"Thoát trình chiếu":"Trình chiếu"}</button></div></header>
+    <header><div><small>VIỆT NAM · РОССИЯ</small><h1>Giai điệu Việt Nam · Мелодии Вьетнама</h1></div><div className="vnm-bar"><Link href="/">App-Management</Link>{!present&&<button type="button" aria-controls="vnm-playlist" aria-expanded={playlistOpen} onClick={()=>setPlaylistOpen(v=>!v)}>{playlistOpen?"Thu gọn danh sách":"Mở danh sách phát"}</button>}<button type="button" onClick={()=>void fullscreen()}>{present?"Thoát trình chiếu":"Trình chiếu"}</button></div></header>
     <details className="vnm-setup"><summary>Quản lý nội dung &amp; tệp nhạc</summary><label>Gói chương trình <input type="file" disabled={!loaded} accept=".json,application/json" onChange={e=>{const f=e.target.files?.[0];if(f)void importProgram(f)}} /></label>{localNames.map((name,i)=><div key={name}><label>{i===0?"Bác Hồ – người Nga hát":"Bác Hồ – người Việt hát"} <input type="file" accept="video/*,.mp4" onChange={e=>{const f=e.target.files?.[0];if(f)void addMedia(orderedIds[i],f)}}/>{media[orderedIds[i]]?" ✓":""}</label><button type="button" onClick={()=>selectSong(i)}>Mở video {i+1}</button></div>)}</details>
-    <div className="vnm-grid"><aside aria-label="Danh sách phát"><h2>Danh sách YouTube</h2><button className="vnm-offline" type="button" aria-pressed={index===0} onClick={()=>selectSong(0)}>Bài ca Hồ Chí Minh · Bản nước ngoài (MP4)</button><div className="vnm-tiles">{songs.slice(firstOnline).map((s,i)=><button type="button" key={s.id} aria-current={index===i+firstOnline} onClick={()=>{if(index!==i+firstOnline)selectSong(i+firstOnline)}}><span aria-hidden="true" className="vnm-index">{String(i+1).padStart(2,"0")}</span><strong>{s.title}</strong><small>{s.ru}</small></button>)}</div></aside>
+    <div className={"vnm-grid"+(!playlistOpen?" vnm-playlist-collapsed":"")}><aside id="vnm-playlist" hidden={!playlistOpen} aria-label="Danh sách phát"><h2>Danh sách phát</h2><button className="vnm-offline" type="button" aria-pressed={index===0} onClick={()=>selectSong(0)}>Bài ca Hồ Chí Minh · Bản nước ngoài (MP4)</button><div className="vnm-tiles">{songs.slice(firstOnline).map((s,i)=><button type="button" key={s.id} aria-current={index===i+firstOnline} onClick={()=>{if(index!==i+firstOnline)selectSong(i+firstOnline)}}><span aria-hidden="true" className="vnm-index">{String(i+1).padStart(2,"0")}</span><strong>{s.title}</strong><small>{s.ru}</small></button>)}</div></aside>
       <section className="vnm-main"><div className="vnm-now"><small>{index<firstOnline?"VIDEO TÙY CHỌN":`YOUTUBE · ${index-firstOnline+1} / ${count-firstOnline}`}</small><h2>{song?.title}</h2><p>{song?.ru}</p></div><div className="vnm-bar">{index<firstOnline?<button type="button" onClick={()=>selectSong(firstOnline)}>Về danh sách YouTube</button>:<><button type="button" disabled={index<=firstOnline} onClick={()=>selectSong(index-1)}>‹ Bài trước</button><button type="button" disabled={index>=songs.length-1} onClick={()=>selectSong(index+1)}>Bài sau ›</button></>}</div>
       {song&&<><div className={"vnm-media"+(!song.lines.length?" vnm-no-lyrics":"")}>{src?<video key={src} ref={video} src={src} controls playsInline onError={()=>setMessage("Thiết bị không phát được tệp này. Chọn MP4 tương thích khác.")} onEnded={()=>{if(auto.current&&index>=firstOnline&&index+1<count)selectSong(index+1)}}/>:song.media?<label className="vnm-media-import">Chưa có video trên thiết bị · Chọn MP4<input type="file" accept="video/*,.mp4" onChange={e=>{const f=e.target.files?.[0];if(f)void addMedia(song.id,f)}}/></label>:online?<div ref={mount}/>:<button type="button" onClick={()=>setOnlineId(song.id)}>▶ Phát từ YouTube</button>}</div>
-      <div className="vnm-bar"><button type="button" disabled={!src&&(!online||!playerReady)} onClick={play}>{playing?"Tạm dừng":"Phát"}</button><span>{fmt(time)} / {fmt(duration)}</span><input aria-label="Vị trí phát" type="range" min="0" max={duration||1} step=".1" value={Math.min(time,duration)} disabled={!duration} onChange={e=>seek(Number(e.target.value))}/><label><input type="checkbox" checked={autoNext} onChange={e=>setAutoNext(e.target.checked)}/> Chuyển mục khi hết video</label>{!song.media&&<a target="_blank" rel="noopener noreferrer" href={"https://www.youtube.com/watch?v="+song.id}>YouTube ↗</a>}</div>
+      <div className="vnm-bar"><button type="button" disabled={!src&&(!online||!playerReady)} onClick={play}>{playing?"Tạm dừng":"Phát"}</button><span>{fmt(time)} / {fmt(duration)}</span><input aria-label="Vị trí phát" type="range" min="0" max={duration||1} step=".1" value={Math.min(time,duration)} disabled={!duration} onChange={e=>seek(Number(e.target.value))}/><label><input type="checkbox" checked={autoNext} onChange={e=>setAutoNext(e.target.checked)}/> Chuyển mục khi hết video</label>{onlineVideoId&&<a target="_blank" rel="noopener noreferrer" href={"https://www.youtube.com/watch?v="+onlineVideoId}>YouTube ↗</a>}</div>
+      {song.id==="local-vi"&&!song.lines.length&&<p>Chưa có lời đồng bộ cho bản thu này.</p>}
       {song.lines.length>0&&<><div className="vnm-caption">{current?<>{langs.vi&&<div className="vnm-vi">{current.vi}</div>}{langs.ru&&<div className="vnm-ru">{current.ru}</div>}{langs.en&&<div className="vnm-en">{current.en}</div>}</>:<small>{cueMatches(cue,duration)?"♫ Nhạc dạo / Вступление":lyricMode==="estimated"?"Đang chạy lời ước tính":"Chưa có mốc lời khớp bản thu. Bấm Câu sau để xem lời."}</small>}</div><div className="vnm-bar"><button type="button" onClick={()=>move(-1)}>← Câu trước</button><button type="button" onClick={()=>move(1)}>Câu sau →</button><label>Chế độ lời <select value={lyricMode} onChange={e=>setLyricMode(e.target.value as typeof lyricMode)}><option value="verified">Chỉ tự chạy khi có mốc đúng MV</option><option value="manual">Chuyển câu bằng tay</option><option value="estimated">Chạy ước tính</option></select></label>{(["vi","ru","en"] as const).map(k=><label key={k}><input type="checkbox" checked={langs[k]} onChange={e=>setLangs(x=>({...x,[k]:e.target.checked}))}/>{k.toUpperCase()}</label>)}</div><details className="vnm-transcript"><summary>Xem toàn bộ lời</summary><div className="vnm-lines">{song.lines.map((l,i)=><button type="button" key={i} aria-current={i===activeLine} onClick={()=>{setLyricMode("manual");setLine(i)}}>{i+1}. {l.vi}<small>{l.ru}</small></button>)}</div></details></>}
-      <details><summary>Đổi nguồn &amp; căn lời</summary><label>Video trên máy <input type="file" accept="video/*,audio/*" onChange={e=>{const f=e.target.files?.[0];if(f)void addMedia(song.id,f)}}/></label>{src&&<button type="button" onClick={()=>void clearMedia(song.id)}>Gỡ tệp khỏi thiết bị</button>}
+      <details><summary>Đổi nguồn &amp; căn lời</summary><label>Video trên máy <input type="file" accept="video/*,audio/*" onChange={e=>{const f=e.target.files?.[0];if(f)void addMedia(song.id,f)}}/></label>{song.id==="local-vi"&&localSource&&<button type="button" onClick={()=>{setOnlineId(null);setReady(false);setPlayerReady(false);setTime(0);setDuration(0);setPlaying(false);setUseLocalVietnamese(v=>!v)}}>{useLocalVietnamese?"Dùng lại bản YouTube":"Dùng tệp tiếng Việt trên máy"}</button>}{localSource&&<button type="button" onClick={()=>void clearMedia(song.id)}>Gỡ tệp khỏi thiết bị</button>}
       {!!song.lines.length&&<div className="vnm-bar"><label>Intro (s) <input type="number" min="0" value={cfg.intro} onChange={e=>save({...cfg,intro:Math.max(0,Number(e.target.value)||0)})}/></label><label>Trễ lời (s) <input type="number" step=".25" value={cfg.offset} onChange={e=>save({...cfg,offset:Number(e.target.value)||0})}/></label><button type="button" onClick={mark}>Ghi mốc M ({Object.keys(cfg.marks).length}/{song.lines.length})</button><button type="button" onClick={()=>save({...cfg,marks:{}})}>Xóa mốc</button></div>}
       {song.compilation&&<p>Bài số 12 trong tuyển tập. Chưa xác minh mốc: <input aria-label="Mốc bắt đầu giây" type="number" min="0" value={cfg.start} onChange={e=>save({...cfg,start:Math.max(0,Number(e.target.value)||0)})}/><button type="button" onClick={()=>{const v=video.current,p=player.current;if(v&&Number.isFinite(v.duration))v.currentTime=Math.min(v.duration,cfg.start);else if(p)p.seekTo(cfg.start,true);else setMessage("Nạp và phát video trước khi đến mốc.")}}>Đến mốc</button></p>}</details></>}
       <p role="status">{message}</p></section></div></div>;

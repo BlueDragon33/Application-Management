@@ -18,8 +18,8 @@
 .vnm-now{padding:10px 0 16px}
 .vnm-now h2{font-size:clamp(24px,4vw,48px);margin-top:5px}
 .vnm-now p{margin:5px 0 0;color:#bfdefc}
-.vnm-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}
-.vnm-grid aside .vnm-tiles button{display:grid;grid-template-rows:auto 1fr auto;gap:4px;align-content:start;margin:0;padding:9px;min-height:90px;overflow-wrap:anywhere}
+.vnm-tiles{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin-top:12px}
+.vnm-grid aside .vnm-tiles button{display:grid;grid-template-columns:2.2rem minmax(0,1fr);gap:3px 8px;align-items:center;margin:0;padding:9px 12px;min-height:54px;overflow-wrap:anywhere}
 .vnm-index{font-variant-numeric:tabular-nums;color:#ffdc91;font-weight:800}
 .vnm-media{max-height:42vh}
 .vnm-media-import{display:grid;gap:8px;padding:12px;max-width:100%;text-align:center}
@@ -28,6 +28,8 @@
 .vnm-root input[type=range]{accent-color:#ffd782;max-width:100%;width:min(170px,42vw);padding:0}
 .vnm-present.vnm-root .vnm-setup,.vnm-present .vnm-transcript{display:none}
 .vnm-present .vnm-main{margin:auto;max-width:1200px}
-@media(max-width:820px){.vnm-grid{grid-template-columns:1fr}.vnm-grid section{grid-area:1/1}.vnm-grid aside{grid-area:2/1}.vnm-tiles{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}}
+@media(max-width:820px){.vnm-grid{grid-template-columns:1fr}.vnm-grid section{grid-area:1/1}.vnm-grid aside{grid-area:2/1}}
 .vnm-grid aside .vnm-offline{margin:12px 0 0;background:#222e45;color:#d9ecff}
 .vnm-grid aside .vnm-offline[aria-pressed=true]{border-color:#ffd782;color:#ffdc91}
+
+.vnm-tiles .vnm-index{grid-row:span 2}.vnm-tiles small{grid-column:2}.vnm-grid.vnm-playlist-collapsed{grid-template-columns:minmax(0,1fr)}.vnm-grid aside[hidden]{display:none}

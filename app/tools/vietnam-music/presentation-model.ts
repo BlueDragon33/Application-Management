@@ -1,10 +1,14 @@
 export type Line = { vi: string; ru: string; en: string };
-export type Song = { id: string; title: string; ru: string; lines: Line[]; media?: string; compilation?: boolean; cue?: LyricCue };
+export type Song = { id: string; title: string; ru: string; lines: Line[]; media?: string; videoId?: string; compilation?: boolean; cue?: LyricCue };
 export type LyricCue = { videoId:string; duration:number; starts:number[] };
 export type Timing = { intro: number; offset: number; start: number; marks: Record<string, number> };
 export const defaults = (): Timing => ({ intro: 10, offset: 0, start: 0, marks: {} });
 export const localNames = ["01-ho-chi-minh-russian.mp4", "02-ho-chi-minh-vietnamese.mp4"];
 export const orderedIds = ["local-ru", "local-vi", "INQ20VdF9uQ", "Fak4b2xRkRc", "RaoiaQ4vwk4", "zVrysQeeETM", "gItJ-yL0Hvs", "neqz6czdqCM"];
+export const hoChiMinhVietnameseVideoId = "ycPd3nJW1nc";
+export const firstOnlineIndex = 1;
+const hoChiMinhVietnameseTitle = "Bài ca Hồ Chí Minh · Anh Tú, Hòa Minzy và các nghệ sĩ";
+const videoIdFor = (id: string) => id === "local-ru" ? undefined : id === "local-vi" ? hoChiMinhVietnameseVideoId : id;
 const counts = [0, 0, 40, 35, 29, 13, 39, 0];
 const bounded = (v: unknown, fallback: number, min: number, max: number) => typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 function object(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -17,8 +21,9 @@ export function readProgram(value: unknown): Song[] {
       if (!object(l) || typeof l.vi !== "string" || typeof l.ru !== "string" || typeof l.en !== "string" || [l.vi,l.ru,l.en].some(t => !t.trim() || t.length > 1000)) throw new Error("Thiếu lời tam ngữ hợp lệ");
       return {vi:l.vi, ru:l.ru, en:l.en};
     });
-    const cue=i>=2&&lines.length?readCue(s.cue,orderedIds[i],lines.length):undefined;
-    return {id:orderedIds[i], title:s.title, ru:s.ru, lines, ...(cue?{cue}:{}), ...(i < 2 ? {media:localNames[i]} : {}), ...(i === 7 ? {compilation:true} : {})};
+    const id=orderedIds[i], videoId=videoIdFor(id);
+    const cue=videoId&&lines.length?readCue(s.cue,videoId,lines.length):undefined;
+    return {id, title:i===1?hoChiMinhVietnameseTitle:s.title, ru:s.ru, lines, ...(cue?{cue}:{}), ...(videoId?{videoId}:{media:localNames[0]}), ...(i===7?{compilation:true}:{})};
   });
 }
 export function normalizeTiming(value: unknown, lines: number): Timing {
@@ -61,8 +66,8 @@ export function starterProgram(): Song[] {
     ["Đất nước — Yên Hà", "Родина — Йен Ха"],
   ];
   return orderedIds.map((id,i)=>({
-    id, title:titles[i][0], ru:titles[i][1], lines:[],
-    ...(i<2?{media:localNames[i]}:{}), ...(i===7?{compilation:true}:{}),
+    id, title:i===1?hoChiMinhVietnameseTitle:titles[i][0], ru:titles[i][1], lines:[],
+    ...(i===0?{media:localNames[0]}:{videoId:videoIdFor(id)}), ...(i===7?{compilation:true}:{}),
   }));
 }
 
