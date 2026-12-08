@@ -78,7 +78,7 @@ export default function Presentation({storageScope,initialProgram,saveProgram}: 
     const timer=window.setInterval(check,100);
     const deadline=window.setTimeout(onError,8000);
     return()=>{window.clearInterval(timer);window.clearTimeout(deadline);script?.removeEventListener("error",onError);};
-  },[online]);
+  },[online,onlineVideoId]);
   useEffect(()=>{
     const w=window as YoutubeWindow; if(!onlineVideoId||!online||!ready||!mount.current||!w.YT?.Player)return;
     const container=mount.current, target=document.createElement("div");container.replaceChildren(target);let live=true;
