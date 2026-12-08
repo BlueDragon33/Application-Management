@@ -1,0 +1,48 @@
+export type Line = { vi: string; ru: string; en: string };
+export type Song = { id: string; title: string; ru: string; lines: Line[]; media?: string; compilation?: boolean };
+export type Timing = { intro: number; offset: number; start: number; marks: Record<string, number> };
+export const defaults = (): Timing => ({ intro: 10, offset: 0, start: 0, marks: {} });
+export const localNames = ["01-ho-chi-minh-russian.mp4", "02-ho-chi-minh-vietnamese.mp4"];
+export const orderedIds = ["local-ru", "local-vi", "INQ20VdF9uQ", "Fak4b2xRkRc", "RaoiaQ4vwk4", "zVrysQeeETM", "gItJ-yL0Hvs", "neqz6czdqCM"];
+const counts = [0, 0, 40, 35, 29, 13, 39, 0];
+const bounded = (v: unknown, fallback: number, min: number, max: number) => typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+function object(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
+
+export function readProgram(value: unknown): Song[] {
+  if (!Array.isArray(value) || value.length !== 8) throw new Error("Gói phải có đúng 8 tiết mục.");
+  return value.map((s, i) => {
+    if (!object(s) || s.id !== orderedIds[i] || typeof s.title !== "string" || !s.title.trim() || s.title.length > 200 || typeof s.ru !== "string" || s.ru.length > 200 || !Array.isArray(s.lines) || s.lines.length !== counts[i]) throw new Error("Sai thứ tự hoặc số dòng ở mục " + (i + 1));
+    const lines: Line[] = s.lines.map((l: unknown) => {
+      if (!object(l) || typeof l.vi !== "string" || typeof l.ru !== "string" || typeof l.en !== "string" || [l.vi,l.ru,l.en].some(t => !t.trim() || t.length > 1000)) throw new Error("Thiếu lời tam ngữ hợp lệ");
+      return {vi:l.vi, ru:l.ru, en:l.en};
+    });
+    return {id:orderedIds[i], title:s.title, ru:s.ru, lines, ...(i < 2 ? {media:localNames[i]} : {}), ...(i === 7 ? {compilation:true} : {})};
+  });
+}
+export function normalizeTiming(value: unknown, lines: number): Timing {
+  if (!object(value)) return defaults();
+  const marks: Record<string, number> = {};
+  let prev = -1;
+  if (object(value.marks)) for (let i=0;i<lines;i++) {
+    const v=value.marks[String(i)];
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 86400 && v > prev) { marks[i]=v; prev=v; }
+  }
+  return {intro:bounded(value.intro,10,0,86400), offset:bounded(value.offset,0,-86400,86400), start:bounded(value.start,0,0,86400), marks};
+}
+export function readTimings(value: unknown): Record<string, Timing> {
+  if (!object(value)) return {};
+  return Object.fromEntries(orderedIds.flatMap((id, i)=>Object.hasOwn(value,id)?[[id,normalizeTiming(value[id],counts[i])]]:[]));
+}
+export function lineAt(c: Timing, n: number, duration: number, time: number) {
+  if(!n || !Number.isFinite(duration) || duration<=0 || !Number.isFinite(time)) return -1;
+  const start=Math.min(c.intro,duration*.8);
+  const a: [number,number][] = Object.entries(c.marks).map(([i,v]):[number,number]=>[Number(i),Math.min(duration,v)]).sort((a,b)=>a[0]-b[0]);
+  if(a[0]?.[0]!==0) a.unshift([0,Math.min(start,a[0]?.[1]??duration)]);
+  a.push([n, Math.max(a.at(-1)?.[1]??0,duration-5)]);
+  let active=-1;
+  for(let j=0;j<a.length-1;j++){
+    const [i,x]=a[j], [k,y]=a[j+1];
+    for(let m=i;m<k;m++) if(Math.max(0,x+(y-x)*(m-i)/(k-i)+c.offset)<=time) active=m;
+  }
+  return active;
+}
