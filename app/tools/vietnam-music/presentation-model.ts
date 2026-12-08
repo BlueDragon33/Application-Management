@@ -46,3 +46,20 @@ export function lineAt(c: Timing, n: number, duration: number, time: number) {
   }
   return active;
 }
+
+export function starterProgram(): Song[] {
+  const titles = [
+    ["Bài hát về Bác Hồ — người Nga hát", "Песня о Хо Ши Мине — на русском"],
+    ["Bài hát về Bác Hồ — người Việt hát", "Песня о Хо Ши Мине — на вьетнамском"],
+    ["Một vòng Việt Nam", "Путешествие по Вьетнаму"],
+    ["Việt Nam trong tôi là", "Вьетнам во мне"],
+    ["Viết tiếp câu chuyện hòa bình", "Продолжая историю мира"],
+    ["Dòng máu Lạc Hồng", "Потомки Лак Хонга"],
+    ["Tái sinh (Remix)", "Возрождение"],
+    ["Đất nước — Yên Hà", "Родина — Йен Ха"],
+  ];
+  return orderedIds.map((id,i)=>({
+    id, title:titles[i][0], ru:titles[i][1], lines:[],
+    ...(i<2?{media:localNames[i]}:{}), ...(i===7?{compilation:true}:{}),
+  }));
+}

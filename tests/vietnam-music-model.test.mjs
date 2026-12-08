@@ -29,3 +29,29 @@ test("estimated captions do not start before the first anchor and respect adjust
  assert.equal(lineAt(c,4,50,31),1);assert.equal(lineAt(c,4,50,32),2);
  assert.equal(lineAt(c,4,0,99),-1);
 });
+
+
+test("starter catalog lists all eight without containing any private lyrics",async()=>{
+ const model=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+ const p=model.starterProgram();
+ assert.deepEqual(p.map(s=>s.id),orderedIds);
+ assert.equal(p.reduce((n,x)=>n+x.lines.length,0),0);
+ assert.equal(p[7].compilation,true);
+});
+
+test("protected seed exposes the real program to the designated account only",async()=>{
+ const {gzipSync}=await import("node:zlib");
+ const path=new URL("../app/tools/vietnam-music/private-program.ts",import.meta.url);
+ const moduleUrl="data:text/javascript;base64,"+Buffer.from(outputText).toString("base64");
+ const source=readFileSync(path,"utf8").replace('"./presentation-model"',JSON.stringify(moduleUrl));
+ const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const {readPrivateProgram}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ const data=process.env.PROGRAM?JSON.parse(readFileSync(process.env.PROGRAM,"utf8")):fixture();
+ const pieces=gzipSync(JSON.stringify(data)).toString("base64").match(/.{1,4000}/g);
+ assert.ok(pieces.length<=4);
+ const env={VNM_PROGRAM_OWNER:"test-owner@example.invalid",...Object.fromEntries(pieces.map((p,i)=>["VNM_PROGRAM_"+(i+1),p]))};
+ assert.equal(await readPrivateProgram("other@example.invalid",env),undefined);
+ assert.equal(await readPrivateProgram("",env),undefined);
+ assert.equal(await readPrivateProgram("test-owner@example.invalid",{...env,VNM_PROGRAM_1:"bad!!"}),undefined);
+ assert.deepEqual(await readPrivateProgram("test-owner@example.invalid",env),readProgram(data));
+});
