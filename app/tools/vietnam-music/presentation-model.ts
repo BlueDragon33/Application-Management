@@ -1,5 +1,6 @@
 export type Line = { vi: string; ru: string; en: string };
-export type Song = { id: string; title: string; ru: string; lines: Line[]; media?: string; compilation?: boolean };
+export type Song = { id: string; title: string; ru: string; lines: Line[]; media?: string; compilation?: boolean; cue?: LyricCue };
+export type LyricCue = { videoId:string; duration:number; starts:number[] };
 export type Timing = { intro: number; offset: number; start: number; marks: Record<string, number> };
 export const defaults = (): Timing => ({ intro: 10, offset: 0, start: 0, marks: {} });
 export const localNames = ["01-ho-chi-minh-russian.mp4", "02-ho-chi-minh-vietnamese.mp4"];
@@ -16,7 +17,8 @@ export function readProgram(value: unknown): Song[] {
       if (!object(l) || typeof l.vi !== "string" || typeof l.ru !== "string" || typeof l.en !== "string" || [l.vi,l.ru,l.en].some(t => !t.trim() || t.length > 1000)) throw new Error("Thiếu lời tam ngữ hợp lệ");
       return {vi:l.vi, ru:l.ru, en:l.en};
     });
-    return {id:orderedIds[i], title:s.title, ru:s.ru, lines, ...(i < 2 ? {media:localNames[i]} : {}), ...(i === 7 ? {compilation:true} : {})};
+    const cue=i>=2&&lines.length?readCue(s.cue,orderedIds[i],lines.length):undefined;
+    return {id:orderedIds[i], title:s.title, ru:s.ru, lines, ...(cue?{cue}:{}), ...(i < 2 ? {media:localNames[i]} : {}), ...(i === 7 ? {compilation:true} : {})};
   });
 }
 export function normalizeTiming(value: unknown, lines: number): Timing {
@@ -62,4 +64,21 @@ export function starterProgram(): Song[] {
     id, title:titles[i][0], ru:titles[i][1], lines:[],
     ...(i<2?{media:localNames[i]}:{}), ...(i===7?{compilation:true}:{}),
   }));
+}
+
+export function readCue(value:unknown, videoId:string, count:number):LyricCue|undefined {
+  if(!object(value)||value.videoId!==videoId||typeof value.duration!=="number"||!Number.isFinite(value.duration)||value.duration<=0||value.duration>86400||!Array.isArray(value.starts)||value.starts.length!==count||count<1)return;
+  const duration=value.duration;
+  const starts=value.starts;
+  if(starts.some((v,i)=>typeof v!=="number"||!Number.isFinite(v)||v<0||v>=duration||(i>0&&v<=starts[i-1])))return;
+  return {videoId,duration,starts:[...starts]};
+}
+export function cueMatches(cue:LyricCue|undefined,duration:number) {
+  return !!cue && Number.isFinite(duration) && duration>0 && Math.abs(cue.duration-duration)<=1;
+}
+export function cueLineAt(cue:LyricCue|undefined,duration:number,time:number) {
+  if(!cue||!cueMatches(cue,duration)||!Number.isFinite(time)||time<0)return -1;
+  let i=cue.starts.length-1;
+  while(i>=0&&cue.starts[i]>time)i--;
+  return i;
 }

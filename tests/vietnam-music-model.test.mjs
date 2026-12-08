@@ -65,3 +65,21 @@ test("D1 stores only a validated programme and reads only the authorized account
  assert.equal(await loadCloudProgram(adapter,"owner@example.invalid"),undefined);
  db.close();
 });
+
+test("verified lyrics use complete cues only for the exact recording and timing",async()=>{
+ const model=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+ const data=fixture();
+ const id=orderedIds[2];
+ const starts=Array.from({length:40},(_,i)=>26+i*5);
+ data[2].cue={videoId:id,duration:320,starts};
+ const cue=model.readProgram(data)[2].cue;
+ assert.equal(model.cueLineAt(undefined,320,61),-1);
+ assert.equal(model.cueLineAt(cue,319.8,25.9),-1);
+ assert.equal(model.cueLineAt(cue,319.8,26),0);
+ assert.equal(model.cueLineAt(cue,319.8,35),1);
+ assert.equal(model.cueLineAt(cue,300,35),-1);
+ data[2].cue.videoId=orderedIds[3];
+ assert.equal(model.readProgram(data)[2].cue,undefined);
+ data[2].cue={videoId:id,duration:320,starts:[26,31]};
+ assert.equal(model.readProgram(data)[2].cue,undefined);
+});
