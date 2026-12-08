@@ -53,3 +53,5 @@
 .vnm-present.vnm-root{padding:clamp(10px,1.8vw,22px)}.vnm-present header{margin-bottom:10px;padding-bottom:8px}.vnm-present header h1{font-size:clamp(21px,2.4vw,30px)}.vnm-present header a{display:none}.vnm-present .vnm-stage .vnm-media{max-height:43dvh}.vnm-present .vnm-stage .vnm-media.vnm-no-lyrics{max-height:65dvh}
 
 .vnm-present .vnm-stage .vnm-caption{line-height:1.16;padding-block:12px}.vnm-present .vnm-stage .vnm-media:not(.vnm-no-lyrics){max-height:38dvh}.vnm-present .vnm-now p{margin-top:2px}
+
+.vnm-caption-estimate{justify-self:center;color:#e3c88e;font-size:11px;letter-spacing:.04em;line-height:1.2}.vnm-present .vnm-caption-estimate{font-size:clamp(10px,1vw,12px)}

@@ -135,3 +135,16 @@ test("timed lyrics disappear in instrumental gaps and at the last cue end",async
  data[2].cue.ends[0]=32;
  assert.equal(model.readProgram(data)[2].cue,undefined);
 });
+
+test("automatic lyrics prefer exact recording cues and otherwise run a labeled estimate",async()=>{
+ const model=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+ const lines=[{vi:"Câu ngắn",ru:"x",en:"x"},{vi:"Một câu thứ hai dài hơn rất nhiều",ru:"x",en:"x"}];
+ const config=normalizeTiming({intro:10},2);
+ assert.deepEqual(model.automaticCaption(config,lines,undefined,52,16),{index:0,source:"estimated"});
+ assert.deepEqual(model.automaticCaption(config,lines,undefined,52,47),{index:1,source:"estimated"});
+ assert.deepEqual(model.automaticCaption(config,lines,undefined,52,52),{index:-1,source:"estimated"});
+ const cue={videoId:"INQ20VdF9uQ",duration:52,starts:[20,40],ends:[25,45]};
+ assert.deepEqual(model.automaticCaption(config,lines,cue,52,22),{index:0,source:"verified"});
+ assert.deepEqual(model.automaticCaption(config,lines,cue,52,29),{index:-1,source:"verified"});
+ assert.deepEqual(model.automaticCaption(config,lines,cue,58,50),{index:1,source:"estimated"});
+});

@@ -39,7 +39,7 @@ export function readTimings(value: unknown): Record<string, Timing> {
   if (!object(value)) return {};
   return Object.fromEntries(orderedIds.flatMap((id, i)=>Object.hasOwn(value,id)?[[id,normalizeTiming(value[id],counts[i])]]:[]));
 }
-export function lineAt(c: Timing, n: number, duration: number, time: number) {
+export function lineAt(c: Timing, n: number, duration: number, time: number, weights?: readonly number[]) {
   if(!n || !Number.isFinite(duration) || duration<=0 || !Number.isFinite(time)) return -1;
   const start=Math.min(c.intro,duration*.8);
   const a: [number,number][] = Object.entries(c.marks).map(([i,v]):[number,number]=>[Number(i),Math.min(duration,v)]).sort((a,b)=>a[0]-b[0]);
@@ -48,7 +48,13 @@ export function lineAt(c: Timing, n: number, duration: number, time: number) {
   let active=-1;
   for(let j=0;j<a.length-1;j++){
     const [i,x]=a[j], [k,y]=a[j+1];
-    for(let m=i;m<k;m++) if(Math.max(0,x+(y-x)*(m-i)/(k-i)+c.offset)<=time) active=m;
+    const length=(at:number)=>Math.max(1,weights?.[at]??1);
+    let total=0, elapsed=0;
+    for(let at=i;at<k;at++)total+=length(at);
+    for(let at=i;at<k;at++){
+      if(Math.max(0,x+(y-x)*elapsed/total+c.offset)<=time)active=at;
+      elapsed+=length(at);
+    }
   }
   return active;
 }
@@ -105,4 +111,11 @@ export function movePlayOrder(order:number[],track:number,delta:-1|1):number[] {
   const copy=[...order];
   [copy[index],copy[next]]=[copy[next],copy[index]];
   return copy;
+}
+
+export function automaticCaption(c:Timing, lines:Line[], cue:LyricCue|undefined, duration:number,time:number):{index:number;source:"verified"|"estimated"} {
+  if(cueMatches(cue,duration))return {index:cueLineAt(cue,duration,time),source:"verified"};
+  if(duration<=0||time>=duration)return {index:-1,source:"estimated"};
+  const weights=lines.map(l=>Math.min(16,Math.max(2,l.vi.trim().split(/\s+/u).length)));
+  return {index:lineAt(c,lines.length,duration,time,weights),source:"estimated"};
 }
