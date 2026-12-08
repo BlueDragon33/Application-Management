@@ -148,3 +148,21 @@ test("automatic lyrics prefer exact recording cues and otherwise run a labeled e
  assert.deepEqual(model.automaticCaption(config,lines,cue,52,29),{index:-1,source:"verified"});
  assert.deepEqual(model.automaticCaption(config,lines,cue,58,50),{index:1,source:"estimated"});
 });
+
+test("owner opening timestamps are tied to the exact recording and never follow a reordered playlist",async()=>{
+ const model=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+ const {videoOpeningSeconds,automaticCaption}=model;
+ const ids=["INQ20VdF9uQ","Fak4b2xRkRc","RaoiaQ4vwk4","zVrysQeeETM","gItJ-yL0Hvs"];
+ const openings=[32,23,31,86,0];
+ const lines=Array.from({length:8},()=>({vi:"Lời thử",ru:"x",en:"x"}));
+ const stale=normalizeTiming({intro:10,offset:-30,marks:{0:7,1:11,2:15}},8);
+ for(const [i,id] of ids.entries()){
+   const first=openings[i];
+   assert.equal(videoOpeningSeconds(id),first);
+   assert.equal(automaticCaption(stale,lines,undefined,320,first-.05,id).index,-1);
+   assert.deepEqual(automaticCaption(stale,lines,undefined,320,first,id),{index:0,source:"estimated"});
+   assert.ok(automaticCaption(stale,lines,undefined,320,280,id).index>0);
+ }
+ assert.equal(videoOpeningSeconds("ycPd3nJW1nc"),undefined);
+ assert.equal(automaticCaption(normalizeTiming(null,8),lines,undefined,320,15,undefined).index,0);
+});

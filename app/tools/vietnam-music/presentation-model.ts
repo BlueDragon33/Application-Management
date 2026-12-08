@@ -9,6 +9,12 @@ export const hoChiMinhVietnameseVideoId = "ycPd3nJW1nc";
 const hoChiMinhVietnameseTitle = "Bài ca Hồ Chí Minh · Anh Tú, Hòa Minzy và các nghệ sĩ";
 const videoIdFor = (id: string) => id === "local-ru" ? undefined : id === "local-vi" ? hoChiMinhVietnameseVideoId : id;
 const counts = [0, 0, 40, 35, 29, 13, 39, 0];
+// Owner-observed opening cues are keyed by recording, never playlist position.
+const videoOpenings = new Map<string, number>([
+  ["INQ20VdF9uQ",32], ["Fak4b2xRkRc",23], ["RaoiaQ4vwk4",31],
+  ["zVrysQeeETM",86], ["gItJ-yL0Hvs",0],
+]);
+export const videoOpeningSeconds=(id:string|undefined)=>id?videoOpenings.get(id):undefined;
 const bounded = (v: unknown, fallback: number, min: number, max: number) => typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 function object(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
 
@@ -39,11 +45,15 @@ export function readTimings(value: unknown): Record<string, Timing> {
   if (!object(value)) return {};
   return Object.fromEntries(orderedIds.flatMap((id, i)=>Object.hasOwn(value,id)?[[id,normalizeTiming(value[id],counts[i])]]:[]));
 }
-export function lineAt(c: Timing, n: number, duration: number, time: number, weights?: readonly number[]) {
+export function lineAt(c: Timing, n: number, duration: number, time: number, weights?: readonly number[], lockedOpening?: number) {
   if(!n || !Number.isFinite(duration) || duration<=0 || !Number.isFinite(time)) return -1;
-  const start=Math.min(c.intro,duration*.8);
+  if(lockedOpening!==undefined&&(time<lockedOpening||lockedOpening>=duration))return -1;
+  const start=lockedOpening??Math.min(c.intro,duration*.8);
   const a: [number,number][] = Object.entries(c.marks).map(([i,v]):[number,number]=>[Number(i),Math.min(duration,v)]).sort((a,b)=>a[0]-b[0]);
-  if(a[0]?.[0]!==0) a.unshift([0,Math.min(start,a[0]?.[1]??duration)]);
+  if(lockedOpening!==undefined){
+    const valid=a.filter(([i,t])=>i>0&&t>lockedOpening&&t<duration);
+    a.splice(0,a.length,[0,lockedOpening],...valid);
+  }else if(a[0]?.[0]!==0) a.unshift([0,Math.min(start,a[0]?.[1]??duration)]);
   a.push([n, Math.max(a.at(-1)?.[1]??0,duration-5)]);
   let active=-1;
   for(let j=0;j<a.length-1;j++){
@@ -52,7 +62,9 @@ export function lineAt(c: Timing, n: number, duration: number, time: number, wei
     let total=0, elapsed=0;
     for(let at=i;at<k;at++)total+=length(at);
     for(let at=i;at<k;at++){
-      if(Math.max(0,x+(y-x)*elapsed/total+c.offset)<=time)active=at;
+      const estimated=x+(y-x)*elapsed/total+c.offset;
+      const threshold=lockedOpening===undefined?Math.max(0,estimated):at===0?lockedOpening:Math.max(lockedOpening+.1,estimated);
+      if(threshold<=time)active=at;
       elapsed+=length(at);
     }
   }
@@ -113,9 +125,9 @@ export function movePlayOrder(order:number[],track:number,delta:-1|1):number[] {
   return copy;
 }
 
-export function automaticCaption(c:Timing, lines:Line[], cue:LyricCue|undefined, duration:number,time:number):{index:number;source:"verified"|"estimated"} {
+export function automaticCaption(c:Timing, lines:Line[], cue:LyricCue|undefined, duration:number,time:number,videoId?:string):{index:number;source:"verified"|"estimated"} {
   if(cueMatches(cue,duration))return {index:cueLineAt(cue,duration,time),source:"verified"};
   if(duration<=0||time>=duration)return {index:-1,source:"estimated"};
   const weights=lines.map(l=>Math.min(16,Math.max(2,l.vi.trim().split(/\s+/u).length)));
-  return {index:lineAt(c,lines.length,duration,time,weights),source:"estimated"};
+  return {index:lineAt(c,lines.length,duration,time,weights,videoOpeningSeconds(videoId)),source:"estimated"};
 }
