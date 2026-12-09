@@ -73,7 +73,7 @@ export default function RelaxAdmin(){
    <p className={styles.note}>Chỉ quản lý metadata tài khoản, thiết bị và phiên. Không đọc thư viện hoặc lịch sử xem.</p>
   </aside>
   <main className={styles.main}>
-   <header className={styles.header}><div><small>Server / Client / Relax</small><h1>{tabs.find(t=>t.id===view)?.name}</h1></div><button type="button" disabled={busy} onClick={()=>void reload()}>{busy?"Đang tải…":"↻ Làm mới"}</button></header>
+   <header className={styles.header}><Link href="/relax">Mở Relax</Link><div><small>Server / Client / Relax</small><h1>{tabs.find(t=>t.id===view)?.name}</h1></div><button type="button" disabled={busy} onClick={()=>void reload()}>{busy?"Đang tải…":"↻ Làm mới"}</button></header>
    <section className={styles.banner}><span className={styles.seal}>RX</span><div><h2>Relax · Giải trí</h2><p>{data?"Đã nhận dữ liệu registry từ dịch vụ Relax":"Kết nối quản trị chưa được xác minh"}</p><small>{data?"Dữ liệu lúc "+date(data.generatedAt):"Chưa có số liệu thật"}</small></div><span className={styles.status} data-status={data?"approved":"pending"}>{data?"Đọc registry":"Chưa kết nối"}</span></section>
    {error&&<p role="alert" className={styles.notice}>{error}</p>}
    {notice&&<p role="status">{notice}</p>}
