@@ -1,0 +1,68 @@
+/* All five presets share the same playback and library layout. Only appearance changes. */
+.vnm-root[data-ent-theme]{
+ background:radial-gradient(ellipse at 18% 0%,var(--et-glow),transparent 48%),var(--et-bg);
+ color:var(--et-text);
+}
+.vnm-root[data-ent-theme="ivory"]{color-scheme:light}
+.vnm-root[data-ent-theme]:not([data-ent-theme="ivory"]){color-scheme:dark}
+.vnm-root[data-ent-theme] h1,.vnm-root[data-ent-theme] .ent-panel h2,.vnm-root[data-ent-theme] .ent-theme-heading h2{font-family:var(--et-heading);color:var(--et-accent)}
+.vnm-root[data-ent-theme] header{border-color:var(--et-border)}
+.vnm-root[data-ent-theme] small,.vnm-root[data-ent-theme] .vnm-now p,.vnm-root[data-ent-theme] .ent-result small{color:var(--et-muted)}
+.vnm-root[data-ent-theme] header small,.vnm-root[data-ent-theme] .vnm-now small,.vnm-root[data-ent-theme] .vnm-index,.vnm-root[data-ent-theme] p[role=status]{color:var(--et-accent)}
+.vnm-root[data-ent-theme] a{color:var(--et-accent)}
+.vnm-root[data-ent-theme] button,.vnm-root[data-ent-theme] select,.vnm-root[data-ent-theme] input:not([type=checkbox]):not([type=range]),.vnm-root[data-ent-theme] .ent-shell a{
+ background:var(--et-raised);color:var(--et-text);border-color:var(--et-border);border-radius:calc(var(--et-radius) * .75)
+}
+.vnm-root[data-ent-theme] button[aria-current=true],.vnm-root[data-ent-theme] button[aria-pressed=true],.vnm-root[data-ent-theme] button:hover,.vnm-root[data-ent-theme] .ent-shell a:hover{
+ background:var(--et-active);color:var(--et-on-active);border-color:var(--et-accent)
+}
+.vnm-root[data-ent-theme] :focus-visible{outline:2px solid var(--et-accent);outline-offset:3px}
+.vnm-root[data-ent-theme] input[type=checkbox],.vnm-root[data-ent-theme] input[type=range]{accent-color:var(--et-accent)}
+.vnm-root[data-ent-theme] .vnm-grid section,.vnm-root[data-ent-theme] .vnm-grid aside,.vnm-root[data-ent-theme] .ent-player,.vnm-root[data-ent-theme] .ent-result article{
+ background:var(--et-surface);border-color:var(--et-border);border-radius:var(--et-radius);color:var(--et-text)
+}
+.vnm-root[data-ent-theme] .vnm-stage{
+ background:var(--et-surface);border-color:var(--et-border);border-radius:var(--et-radius);box-shadow:0 12px 30px #0003
+}
+.vnm-root[data-ent-theme] .vnm-stage-rail{background:var(--et-raised);border-color:var(--et-border);color:var(--et-accent)}
+.vnm-root[data-ent-theme] .vnm-stage-rail i{background:var(--et-accent);box-shadow:none}
+.vnm-root[data-ent-theme] .vnm-stage .vnm-caption,.vnm-root[data-ent-theme] .vnm-caption{background:var(--et-surface);border-color:var(--et-border);color:var(--et-text)}
+.vnm-root[data-ent-theme] .vnm-vi{color:var(--et-accent)}
+.vnm-root[data-ent-theme] .vnm-ru{color:var(--et-text)}
+.vnm-root[data-ent-theme] .vnm-en,.vnm-root[data-ent-theme] .vnm-caption-estimate,.vnm-root[data-ent-theme] .vnm-stage .vnm-caption small{color:var(--et-muted)}
+/* The native video surface and controls retain their original presentation. */
+.vnm-root[data-ent-theme] .vnm-media,.vnm-root[data-ent-theme] .ent-frame,.vnm-root[data-ent-theme] .ent-player video{background:#05080c}
+.vnm-root[data-ent-theme="ivory"] .vnm-media{color:#f7f2e7}
+.vnm-root[data-ent-theme] .ent-dialog{color:var(--et-text);border-radius:var(--et-radius)}
+.vnm-root[data-ent-theme] .ent-panel,.vnm-root[data-ent-theme] .ent-theme-panel{
+ background:var(--et-surface);color:var(--et-text);border:1px solid var(--et-border);border-radius:var(--et-radius);box-shadow:0 18px 60px #0006
+}
+.vnm-root[data-ent-theme] .ent-tiles button{background:linear-gradient(135deg,var(--et-raised),var(--et-surface));border-color:var(--et-border);min-height:56px}
+.vnm-root[data-ent-theme] .ent-tools button[aria-pressed=true]{background:var(--et-active);color:var(--et-on-active)}
+.vnm-root[data-ent-theme] .ent-shell button,.vnm-root[data-ent-theme] .ent-shell a,.vnm-root[data-ent-theme] .ent-dialog button,.vnm-root[data-ent-theme] .ent-dialog a{min-height:44px}
+.vnm-root[data-ent-theme="golden"] .ent-panel,.vnm-root[data-ent-theme="golden"] .ent-theme-panel{box-shadow:0 18px 60px #0008,inset 0 0 0 3px #d4b57812}
+.vnm-root[data-ent-theme="golden"] .ent-panel h2{letter-spacing:.02em}
+.vnm-root[data-ent-theme="cinema"] .ent-panel h2{font-weight:750;letter-spacing:-.03em}
+.vnm-root[data-ent-theme="jade"] .ent-panel h2{letter-spacing:.045em}
+.vnm-root[data-ent-theme="wine"] .ent-panel h2{font-style:italic}
+.vnm-root[data-ent-theme="ivory"] .ent-panel{box-shadow:0 12px 42px #241c1740}
+.ent-theme-trigger{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.vnm-root[data-ent-theme] .ent-theme-dialog{width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+.ent-theme-panel{padding:clamp(14px,2.4vw,24px);display:grid;gap:14px}
+.ent-theme-heading,.ent-theme-footer{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.ent-theme-heading p,.ent-theme-footer p{margin:4px 0 0;color:var(--et-muted);font-size:13px}
+.ent-theme-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.vnm-root[data-ent-theme] .ent-theme-option{display:grid;grid-template-columns:78px minmax(0,1fr) 18px;gap:9px;align-items:center;text-align:left;min-height:88px;padding:8px;white-space:normal}
+.ent-theme-copy{min-width:0;display:grid;gap:3px}
+.ent-theme-copy strong{font-size:14px;line-height:1.15}
+.ent-theme-copy>span{font-size:12px}
+.ent-theme-copy small{font-size:11px;line-height:1.25;overflow-wrap:anywhere}
+.ent-theme-selected{font-size:17px}
+.ent-theme-sample{display:grid;gap:4px;align-content:stretch;width:78px;height:53px;padding:5px;border:1px solid var(--et-border);border-radius:5px;background:var(--et-bg);overflow:hidden}
+.ent-theme-sample>i{display:block;width:60%;height:4px;border-radius:2px;background:var(--et-accent)}
+.ent-theme-mini{display:grid;grid-template-columns:2fr 1fr;gap:3px}
+.ent-theme-mini>b{display:block;background:linear-gradient(145deg,var(--et-active),var(--et-raised));border:1px solid var(--et-border);border-radius:2px}
+.ent-theme-mini>span{display:grid;gap:2px}
+.ent-theme-mini>span i{display:block;background:var(--et-raised);border-radius:2px}
+.ent-theme-sample>em{height:5px;background:var(--et-accent);border-radius:2px;opacity:.85}
+@media(max-width:580px){.ent-theme-options{grid-template-columns:minmax(0,1fr)}.ent-theme-heading,.ent-theme-footer{align-items:flex-start}.ent-theme-panel{gap:10px}.ent-theme-heading h2{font-size:21px}}
