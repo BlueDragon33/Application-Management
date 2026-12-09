@@ -1,0 +1,22 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+test('Owner library is private, append scheme leaves music intact, stale compare cannot overwrite',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE control_accounts(email TEXT PRIMARY KEY,role TEXT,status TEXT); INSERT INTO control_accounts VALUES('a@example.org','owner','active'),('b@example.org','owner','active'),('c@example.org','viewer','active');");
+ for(const n of ['0020_vietnam_music_programs','0021_entertainment_libraries'])db.exec(readFileSync(new URL('../drizzle/'+n+'.sql',import.meta.url),'utf8'));
+ db.prepare('INSERT INTO vietnam_music_programs(owner_email,program_json) VALUES(?,?)').run('a@example.org','legacy');
+ const gate="EXISTS (SELECT 1 FROM control_accounts WHERE email=$owner AND role='owner' AND status='active')";
+ const insert=db.prepare("INSERT OR IGNORE INTO entertainment_libraries(owner_email, library_json) SELECT $owner,$value WHERE "+gate);
+ const update=db.prepare("UPDATE entertainment_libraries SET library_json=$value,revision=revision+1 WHERE owner_email=$owner AND revision=$revision AND "+gate);
+ assert.equal(insert.run({owner:'a@example.org', value:'{"a":1}'}).changes,1);
+ assert.equal(insert.run({owner:'b@example.org', value:'{"b":1}'}).changes,1);
+ assert.equal(insert.run({owner:'c@example.org', value:'{}'}).changes,0);
+ assert.equal(update.run({owner:'a@example.org', value:'{"a":2}', revision:1}).changes,1);
+ assert.equal(update.run({owner:'a@example.org', value:'{}', revision:1}).changes,0);
+ assert.equal(db.prepare("SELECT library_json FROM entertainment_libraries WHERE owner_email=?").get('b@example.org').library_json,'{"b":1}');
+ assert.equal(db.prepare("SELECT program_json FROM vietnam_music_programs").get().program_json,'legacy');
+ db.exec("UPDATE control_accounts SET status='inactive' WHERE email='a@example.org'");
+ assert.equal(update.run({owner:'a@example.org', value:'{}', revision:2}).changes,0);
+});
