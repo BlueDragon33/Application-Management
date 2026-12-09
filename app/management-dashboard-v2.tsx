@@ -269,7 +269,8 @@ function webActionLabel(summary: OperationsSummary | undefined, hasWeb: boolean,
 
 function webAccessAvailable(app: ApplicationConfig, summary: OperationsSummary | undefined, localRuntime: boolean) {
   if (summary?.webAccessPolicy === "deny") return false;
-  return Boolean(app.id === "relax" || app.desktopLaunchUrl || summary?.webHref || app.publicUrl || (localRuntime && app.localUrl));
+  if (app.id === "relax") return true;
+  return Boolean(app.desktopLaunchUrl || summary?.webHref || app.publicUrl || (localRuntime && app.localUrl));
 }
 
 function intentionalNonRemoteMode(summary?: OperationsSummary) {
