@@ -33,7 +33,7 @@ export default function RelaxAdmin(){
   catch(e){if(token===request.current)setError(e instanceof Error?e.message:"Chưa kết nối được Relax.")}
   finally{if(token===request.current)setBusy(false)}
  }
- useEffect(()=>{void reload();return()=>{request.current++}},[]);
+ useEffect(()=>{const timer=window.setTimeout(()=>void reload(),0);return()=>{window.clearTimeout(timer);request.current++}},[]);
  function choose(action:Command["action"],row:Row){
   if(busy||submitting.current)return;
   const target=action.startsWith("account-")?row.subject:row.id;
@@ -84,7 +84,7 @@ export default function RelaxAdmin(){
    {view==="accounts"&&<section className={styles.panel}><h2>Tài khoản & chờ duyệt</h2><input aria-label="Tìm tài khoản" type="search" placeholder="Tìm email, mã hoặc trạng thái" value={query} onChange={e=>setQuery(e.target.value)}/>{data?<><div className={styles.tableWrap}><table><thead><tr><th>Email đã xác minh</th><th>Trạng thái</th><th>Thời hạn</th><th>Thao tác</th></tr></thead><tbody>{accounts.map(a=><tr key={txt(a.subject)}><td>{txt(a.email)}</td><td><Status value={a.status}/></td><td>{date(a.expiresAt)}</td><td>{actions(a,"account")}</td></tr>)}</tbody></table></div><p>{accounts.length} mục trong tối đa 200 tài khoản mới nhất.</p></>:<p>Chưa tải được registry tài khoản.</p>}</section>}
    {view==="devices"&&<><section className={styles.panel}><h2>Thiết bị Relax (RX-)</h2><input aria-label="Tìm thiết bị" type="search" placeholder="Tìm mã, nhãn hoặc trạng thái" value={query} onChange={e=>setQuery(e.target.value)}/>{data?<><div className={styles.tableWrap}><table><thead><tr><th>Mã thiết bị</th><th>Nhãn</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>{devices.map(d=><tr key={txt(d.id)}><td>{txt(d.id)}</td><td>{txt(d.label)}</td><td><Status value={d.status}/></td><td>{actions(d,"device")}</td></tr>)}</tbody></table></div><p>{devices.length} mục trong tối đa 200 thiết bị mới nhất.</p></>:<p>Chưa tải được registry thiết bị.</p>}</section><section className={styles.panel}><h2>Phiên truy cập</h2>{data?<div className={styles.tableWrap}><table><thead><tr><th>Thiết bị</th><th>Trạng thái</th><th>Hết hạn</th><th>Thao tác</th></tr></thead><tbody>{sessions.map(s=><tr key={txt(s.id)}><td>{txt(s.deviceId)}</td><td><Status value={s.status}/></td><td>{date(s.expiresAt)}</td><td>{actions(s,"session")}</td></tr>)}</tbody></table>{!sessions.length&&<p>Không có phiên phù hợp.</p>}</div>:<p>Chưa có dữ liệu phiên.</p>}</section></>}
    {view==="audit"&&<section className={styles.panel}><h2>Nhật ký quản trị</h2>{data?<div className={styles.tableWrap}><table><thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Thao tác</th><th>Đối tượng</th></tr></thead><tbody>{data.audit.map(a=><tr key={txt(a.id)}><td>{date(a.at)}</td><td>{txt(a.actor)}</td><td>{txt(a.action)}</td><td>{txt(a.target)}</td></tr>)}</tbody></table>{!data.audit.length&&<p>Chưa có bản ghi.</p>}</div>:<p>Chưa tải được nhật ký.</p>}</section>}
-   <p className={styles.note}>Thao tác chỉ hiện khi contract Relax công bố khả năng tương ứng. Device Gate và trình phát độc lập chưa mở.</p>
+   <p className={styles.note}>Thao tác chỉ hiện khi contract Relax công bố khả năng tương ứng. Trình phát chỉ mở khi tài khoản và thiết bị đã được phê duyệt.</p>
   </main>
  </div>;
 }
