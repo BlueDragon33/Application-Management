@@ -1,5 +1,6 @@
 /** Cloudflare Worker entry point for Application Management. */
 import handler from "vinext/server/app-router-entry";
+import {forwardRelaxRuntime,isRelaxRuntimePath} from "./relax-runtime.mjs";
 import {
   handlePreviewLogin,
   handlePreviewLogout,
@@ -33,6 +34,7 @@ import {
 
 interface Env {
   ASSETS: Fetcher;
+  RELAX_RUNTIME_GATEWAY?: {request(input:unknown):Promise<Response>};
   DB: D1Database;
   BOI_ECH_BASE_URL?: string;
   CONTROL_SERVICE_SECRET?: string;
@@ -254,6 +256,7 @@ const worker = {
     const channel = env.APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL;
     const isPreview = channel === "cloudflare-preview";
     const isProduction = channel === "cloudflare-production";
+    if(isRelaxRuntimePath(url.pathname)&&!isProduction)return new Response("Not Found",{status:404});
     // PWA installability metadata contains no private application data and must
     // be readable before login so Chromium can validate the manifest and
     // service worker deterministically.
@@ -311,6 +314,7 @@ const worker = {
         }
         const stepUpResponse = await productionStepUpGate(request, env, identity);
         if (stepUpResponse) return stepUpResponse;
+        if(isRelaxRuntimePath(url.pathname))return forwardRelaxRuntime(request,{identity,service:env.RELAX_RUNTIME_GATEWAY});
         request = withProductionIdentity(request, identity);
       }
     }
