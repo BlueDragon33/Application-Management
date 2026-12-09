@@ -84,8 +84,8 @@ export const applicationRegistry: readonly ApplicationConfig[] = [
   {
     id: "relax", name: "Relax · Giải trí", shortName: "Relax", href: "/apps/relax", initials: "RX", category: "Giải trí", tier: "client", status: "planned", contractState: "pending", repository: "BlueDragon33/Relax",
     scope: "Client giải trí độc lập: phim, ca nhạc, học tập và thư viện cá nhân. Relax sở hữu dữ liệu và registry riêng.",
-    contractNote: "Đã có ứng viên đăng ký email và contract đọc registry; chưa xác minh binding, Device Gate, URL hoặc phát hành. Không mở đường dẫn sản phẩm giả.",
-    devicePolicy: "RX- riêng; quản trị tài khoản, thiết bị và phiên qua contract riêng; thao tác ghi chưa bật.", deviceExperiences: standardDeviceExperiences,
+    contractNote: "Ứng viên dùng phiên App-Management tại /relax, không OTP riêng. Chưa nghiệm thu binding hoặc phát hành.",
+    devicePolicy: "RX- riêng; quản trị tài khoản, thiết bị và phiên qua private RPC, chỉ được cấp quyền sau phê duyệt.", deviceExperiences: standardDeviceExperiences,
     capabilities: ["Tổng quan", "Tài khoản", "Thiết bị và phiên", "Nhật ký"],
     guardrails: ["Không đưa nội dung video, ghi chú, thư viện riêng hoặc lịch sử xem về Trung tâm", "Không dùng bridge Bơi ếch", "Không quảng bá đã phát hành khi chưa có URL được xác minh"],
   },
