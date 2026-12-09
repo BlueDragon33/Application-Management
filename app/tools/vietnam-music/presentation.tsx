@@ -7,6 +7,7 @@ import type { Song, Timing } from "./presentation-model";
 import { localMedia } from "./device-media";
 import "./presentation.css";
 import {Entertainment} from "./entertainment";
+import {EntertainmentThemePicker,useEntertainmentTheme} from "./entertainment-theme";
 import type {Change} from "./entertainment-model";
 import type {LibraryReply} from "./entertainment-d1";
 
@@ -26,6 +27,7 @@ export default function Presentation({storageScope,initialProgram,saveProgram,en
   const [order,setOrder]=useState(()=>readPlayOrder(null)), [startLocal,setStartLocal]=useState(false);
   const [langs,setLangs]=useState({vi:true,ru:true,en:true}), [message,setMessage]=useState("");
   const [libraryPlaying,setLibraryPlaying]=useState(false);
+  const appearance=useEntertainmentTheme(storageScope);
   const root=useRef<HTMLDivElement>(null), mount=useRef<HTMLDivElement>(null), video=useRef<HTMLVideoElement>(null), player=useRef<Player|null>(null);
   const mediaUrls=useRef<Record<string,string>>({}), auto=useRef(true);
   const [useLocalVietnamese,setUseLocalVietnamese]=useState(false);
@@ -120,8 +122,8 @@ export default function Presentation({storageScope,initialProgram,saveProgram,en
   const current=song?.lines[activeLine];
   const estimated=lyricMode==="auto"&&automatic.source==="estimated";
   const captionNote=lyricMode==="manual"?"Bấm Câu sau để mở lời":duration<=0?"Lời sẽ tự chạy khi phát":"♫ Đoạn nhạc không lời";
-  return <div ref={root} className={"vnm-root"+(present?" vnm-present":"")}>
-    <header><div><small>APP-MANAGEMENT · THƯ VIỆN RIÊNG</small><h1>{present?"Giai điệu Việt Nam":"Giải trí"}</h1></div><div className="vnm-bar"><Link href="/">App-Management</Link>{!present&&!libraryPlaying&&<button type="button" aria-controls="vnm-playlist" aria-expanded={playlistOpen} onClick={()=>setPlaylistOpen(v=>!v)}>{playlistOpen?"Thu gọn danh sách":"Mở danh sách phát"}</button>}{!libraryPlaying&&<button type="button" onClick={()=>void fullscreen()}>{present?"Thoát trình chiếu":"Trình chiếu"}</button>}</div></header>
+  return <div ref={root} className={"vnm-root"+(present?" vnm-present":"")} data-ent-theme={appearance.theme} style={appearance.style}>
+    <header><div><small>APP-MANAGEMENT · THƯ VIỆN RIÊNG</small><h1>{present?"Giai điệu Việt Nam":"Giải trí"}</h1></div><div className="vnm-bar"><Link href="/">App-Management</Link>{!present&&<EntertainmentThemePicker theme={appearance.theme} choose={appearance.choose} saved={appearance.saved}/>}{!present&&!libraryPlaying&&<button type="button" aria-controls="vnm-playlist" aria-expanded={playlistOpen} onClick={()=>setPlaylistOpen(v=>!v)}>{playlistOpen?"Thu gọn danh sách":"Mở danh sách phát"}</button>}{!libraryPlaying&&<button type="button" onClick={()=>void fullscreen()}>{present?"Thoát trình chiếu":"Trình chiếu"}</button>}</div></header>
     {!present&&<Entertainment storageScope={storageScope} access={entertainmentAccess} showMusic={()=>setLibraryPlaying(false)} onLibraryPlay={()=>{video.current?.pause();try{player.current?.pauseVideo()}catch{}setLibraryPlaying(true)}} oldSource={!libraryPlaying&&song?.videoId&&!src&&playerReady?{url:"https://www.youtube.com/watch?v="+song.videoId,name:song.title,position:()=>time}:undefined}/>}
     <div hidden={libraryPlaying} className="ent-legacy">
     <details className="vnm-setup"><summary>Quản lý nội dung &amp; tệp nhạc</summary><label>Gói chương trình <input type="file" disabled={!loaded} accept=".json,application/json" onChange={e=>{const f=e.target.files?.[0];if(f)void importProgram(f)}} /></label>{localNames.map((name,i)=><div key={name}><label>{i===0?"Bác Hồ – người Nga hát":"Bác Hồ – người Việt hát"} <input type="file" accept="video/*,.mp4" onChange={e=>{const f=e.target.files?.[0];if(f)void addMedia(orderedIds[i],f)}}/>{media[orderedIds[i]]?" ✓":""}</label><button type="button" onClick={()=>selectSong(i)}>Mở video {i+1}</button></div>)}</details>
