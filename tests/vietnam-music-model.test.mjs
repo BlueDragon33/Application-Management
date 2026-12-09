@@ -5,7 +5,11 @@ import ts from "typescript";
 
 const text=readFileSync(new URL("../app/tools/vietnam-music/presentation-model.ts",import.meta.url),"utf8");
 const {outputText}=ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {lineAt,normalizeTiming,orderedIds,readProgram,readTimings,starterProgram,readPlayOrder,movePlayOrder,adjacentTrack}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+const modelUrl="data:text/javascript;base64,"+Buffer.from(outputText).toString("base64");
+const {lineAt,normalizeTiming,orderedIds,readProgram,readTimings,starterProgram,readPlayOrder}=await import(modelUrl);
+const librarySource=readFileSync(new URL("../app/tools/vietnam-music/library-model.ts",import.meta.url),"utf8").replace('"./presentation-model"',JSON.stringify(modelUrl));
+const libraryCode=ts.transpileModule(librarySource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {libraryCatalog,migrateLibrary,moveTrack,readLibrary,visibleTracks}=await import("data:text/javascript;base64,"+Buffer.from(libraryCode).toString("base64"));
 
 const counts=[0,0,40,35,29,13,39,0];
 const fixture=()=>orderedIds.map((id,i)=>({id,title:"Bài "+i,ru:"Песня "+i,lines:Array.from({length:counts[i]},()=>({vi:"Lời",ru:"Текст",en:"Text"}))}));
@@ -84,7 +88,6 @@ test("verified lyrics use complete cues only for the exact recording and timing"
  assert.equal(model.readProgram(data)[2].cue,undefined);
 });
 
-const app=(file)=>readFileSync(new URL("../app/tools/vietnam-music/"+file,import.meta.url),"utf8");
 test("existing 8-track packs keep their keys and route the Vietnamese entry to one exact YouTube video",()=>{
   const old=fixture().map((s,i)=>({...s,videoId:"untrusted",media:i<2?"old.mp4":undefined}));
   const songs=readProgram(old);
@@ -98,28 +101,12 @@ test("existing 8-track packs keep their keys and route the Vietnamese entry to o
   assert.equal(songs.flatMap(s=>s.lines).length,156);
   assert.equal(starterProgram()[1].videoId,songs[1].videoId);
 });
-test("playlist has a single column and a stateful accessible collapse control",()=>{
-  const css=app("presentation.css");
-  const tiles=[...css.matchAll(/\.vnm-tiles\{[^}]*grid-template-columns:([^;}]+)/g)];
-  assert.ok(tiles.length);
-  assert.ok(tiles.every(m=>m[1]==="minmax(0,1fr)"));
-  const tsx=app("presentation.tsx");
-  assert.match(tsx,/aria-controls="vnm-playlist" aria-expanded=\{playlistOpen\}/);
-  assert.match(tsx,/id="vnm-playlist" hidden=\{!playlistOpen\}/);
-  assert.match(tsx,/videoId: onlineVideoId/);
-});
-
-test("playlist defaults Russian then Vietnamese, and safely saves only a complete order",()=>{
+test("playlist defaults Russian then Vietnamese and restores a complete legacy order",()=>{
  const original=[0,1,2,3,4,5,6,7];
  assert.deepEqual(readPlayOrder(null),original);
  assert.deepEqual(readPlayOrder([0,1,1,3,4,5,6,7]),original);
- const changed=movePlayOrder(original,3,-1);
- assert.deepEqual(changed,[0,1,3,2,4,5,6,7]);
+ const changed=[0,1,3,2,4,5,6,7];
  assert.deepEqual(readPlayOrder(JSON.parse(JSON.stringify(changed))),changed);
- assert.equal(adjacentTrack(changed,1,1),3);
- assert.equal(adjacentTrack(changed,3,-1),1);
- assert.equal(adjacentTrack(changed,7,1),undefined);
- assert.deepEqual(movePlayOrder(changed,0,-1),changed);
 });
 
 test("timed lyrics disappear in instrumental gaps and at the last cue end",async()=>{
@@ -167,21 +154,46 @@ test("owner opening timestamps are tied to the exact recording and never follow 
  assert.equal(automaticCaption(normalizeTiming(null,8),lines,undefined,320,15,undefined).index,0);
 });
 
-test("topic selection is based on stable track ids, not playlist position",async()=>{
- const model=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
- const saved=[{videoId:"abcdefghijk",title:"Culture",topic:"culture"},{videoId:"ABCDEFGHIJK",title:"Travel",topic:"travel"}];
- const songs=[...starterProgram(),...saved.map(s=>({id:"saved:"+s.videoId,title:s.title,ru:"",lines:[],videoId:s.videoId}))];
- const order=[7,0,6,1,5,4,3,2];
- assert.deepEqual(model.topicOrder(order,songs,"ho-chi-minh",saved),[0,1]);
- assert.deepEqual(model.topicOrder(order,songs,"vietnam",saved),[6,5,4,3,2]);
- assert.deepEqual(model.topicOrder(order,songs,"friendship",saved),[7]);
- assert.deepEqual(model.topicOrder(order,songs,"culture",saved),[8]);
- assert.deepEqual(model.topicOrder(order,songs,"travel",saved),[9]);
- assert.deepEqual(model.topicOrder(order,songs,"all",saved),[...order,8,9]);
- assert.equal(model.topicOrder(order,songs,"saved",saved).includes(0),false);
- assert.equal(model.topicOrder(order,songs,"saved",saved).length,9);
- assert.deepEqual(model.topicOrder(order,songs,"culture",[]),[]);
+test("four Golden Cinema groups preserve the original order and migrate legacy topics",()=>{
+ const base=[7,0,6,1,5,4,3,2];
+ const links=[{videoId:"abcdefghijk",title:"Culture",topic:"culture"},{videoId:"ABCDEFGHIJK",title:"Travel",topic:"travel"}];
+ const library=migrateLibrary(links,base);
+ const restored=readLibrary(JSON.parse(JSON.stringify(library)));
+ assert.deepEqual(restored,library);
+ const catalog=libraryCatalog(readProgram(fixture()),restored);
+ assert.deepEqual(visibleTracks(restored,catalog,"all"),[...base.map(i=>orderedIds[i]),"saved:abcdefghijk","saved:ABCDEFGHIJK"]);
+ assert.deepEqual(visibleTracks(restored,catalog,"ho-chi-minh"),[orderedIds[0],orderedIds[1]]);
+ assert.deepEqual(visibleTracks(restored,catalog,"vietnam"),[orderedIds[3],orderedIds[2]]);
+ assert.deepEqual(visibleTracks(restored,catalog,"peace"),[orderedIds[5],orderedIds[4]]);
+ assert.deepEqual(visibleTracks(restored,catalog,"finale"),[orderedIds[7],orderedIds[6]]);
+ assert.deepEqual(visibleTracks(restored,catalog,"culture"),["saved:abcdefghijk"]);
+ assert.deepEqual(visibleTracks(restored,catalog,"travel"),["saved:ABCDEFGHIJK"]);
+ assert.equal([...catalog.values()].flatMap(song=>song.lines).length,156);
 });
+
+test("library backup sanitizes references, keeps stable track ids, and hides without deleting media metadata",()=>{
+ const library=migrateLibrary([],readPlayOrder(null));
+ const builtInId=orderedIds[2];
+ const topic="topic:a76c39e5-2a80-42ad-a8d2-8d75c62e47e9";
+ const deviceId="device:d86c39e5-2a80-42ad-a8d2-8d75c62e47e9";
+ const note={id:"f86c39e5-2a80-42ad-a8d2-8d75c62e47e9",track:builtInId,time:32,text:"Watch",vocabulary:false};
+ library.topics.push({id:topic,title:"Chương trình mới"});
+ library.videos.push({id:deviceId,title:"Video MP4",topic},{id:"saved:abcdefghijk",title:"Invalid",videoId:"abcdefghijk",topic:"missing"});
+ library.changes[builtInId]={title:"Renamed",topic,hidden:true};
+ library.notes.push(note,{...note,track:"missing"},{...note,id:"invalid"});
+ library.order.push(deviceId,deviceId,"missing");
+ const restored=readLibrary(library);
+ const catalog=libraryCatalog(readProgram(fixture()),restored);
+ assert.equal(catalog.get(builtInId).videoId,builtInId);
+ assert.equal(catalog.get(builtInId).title,"Renamed");
+ assert.deepEqual(visibleTracks(restored,catalog,topic),[deviceId]);
+ assert.deepEqual(restored.notes,[note]);
+ assert.deepEqual(restored.order,[...orderedIds,deviceId]);
+ assert.equal(catalog.get(deviceId).media,"Video MP4");
+ assert.deepEqual(moveTrack(restored.order,[orderedIds[0],orderedIds[1]],orderedIds[0],1).slice(0,3),[orderedIds[1],orderedIds[0],orderedIds[2]]);
+ assert.throws(()=>readLibrary({...restored,version:2}),/Invalid library backup/);
+});
+
 test("saved links accept only exact YouTube hosts and valid ids; saved data is sanitized",async()=>{
  const model=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
  for(const url of ["https://youtu.be/abcdefghijk","https://www.youtube.com/watch?v=abcdefghijk&t=3","https://m.youtube.com/shorts/abcdefghijk"])assert.equal(model.youtubeId(url),"abcdefghijk");
@@ -189,16 +201,4 @@ test("saved links accept only exact YouTube hosts and valid ids; saved data is s
  const good={videoId:"abcdefghijk",title:"  My link  ",topic:"culture"};
  assert.deepEqual(model.readSavedVideos([good,good,{...good,topic:"bad"},{...good,videoId:orderedIds[2]},{...good,videoId:"ycPd3nJW1nc"}]),[{...good,title:"My link"}]);
  assert.deepEqual(model.readSavedVideos(null),[]);
-});
-test("video-first workspace keeps native media controls, topic dock, separate browsing and playback scopes",()=>{
- const tsx=app("presentation.tsx"),css=app("presentation.css");
- assert.match(tsx,/className="vnm-dock"/);
- assert.match(tsx,/visibleOrder=topicOrder\(order,songs,topic,savedVideos\)/);
- assert.match(tsx,/playbackOrder=topicOrder\(order,songs,playScope,savedVideos\)/);
- assert.match(tsx,/visibleOrder\.map/);
- assert.match(tsx,/aria-pressed=\{topic===t.id\}/);
- assert.doesNotMatch(tsx,/className="vnm-bar vnm-player-controls"/);
- assert.match(tsx,/controls playsInline/);
- assert.match(css,/\.vnm-dock\{grid-row:3/);
- assert.match(css,/\.vnm-present \.vnm-grid aside\{display:none\}/);
 });
