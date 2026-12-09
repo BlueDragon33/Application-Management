@@ -538,7 +538,7 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
       {!sidebar && mode !== "cinema" && <button type="button" className="vnm-icon-button" aria-label={t("show")} aria-controls="vnm-playlist" aria-expanded={sidebar} onClick={() => setPlaylistOpen(true)}><Icon name="panel"/></button>}
     </nav>
 
-    {panel && <Panel key={panel} title={dialogTitle} closeLabel={t("close")} onClose={() => setPanel(undefined)} side={panel === "notes"}>
+    {panel && <Panel key={panel} title={dialogTitle} closeLabel={t("close")} onClose={() => { setMessage(""); setPanel(undefined); }} side={panel === "notes"}>
       {panel === "presentation" && <div className="vnm-form">
         <button type="button" className="vnm-primary" onClick={() => void toggleMode("cinema")}><Icon name="fullscreen"/>{t("cinema")}</button>
         <button type="button" onClick={() => { setPlaylistOpen(true); void toggleMode("presentation"); }}><Icon name="screen"/>{t("program")}</button>
