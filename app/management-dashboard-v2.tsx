@@ -116,10 +116,10 @@ const systemTools: readonly SystemTool[] = [
   { ...russianTimeTrainerTool, note: russianTimeTrainerTool.description },
   {
     id: "tool-vietnam-music",
-    name: "Giai điệu Việt Nam · Мелодии Вьетнама",
+    name: "Giải trí",
     href: "/tools/vietnam-music",
     category: "Tool",
-    note: "Trình chiếu 8 tiết mục Việt–Nga, nạp gói lời tam ngữ và video riêng tại thiết bị; không tải media lên server.",
+    note: "Lưu phim, ca nhạc và video học theo chủ đề; giữ danh sách Giai điệu Việt Nam.",
   },
   {
     id: "tool-rdm-study-v40",
