@@ -166,3 +166,39 @@ test("owner opening timestamps are tied to the exact recording and never follow 
  assert.equal(videoOpeningSeconds("ycPd3nJW1nc"),undefined);
  assert.equal(automaticCaption(normalizeTiming(null,8),lines,undefined,320,15,undefined).index,0);
 });
+
+test("topic selection is based on stable track ids, not playlist position",async()=>{
+ const model=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+ const saved=[{videoId:"abcdefghijk",title:"Culture",topic:"culture"},{videoId:"ABCDEFGHIJK",title:"Travel",topic:"travel"}];
+ const songs=[...starterProgram(),...saved.map(s=>({id:"saved:"+s.videoId,title:s.title,ru:"",lines:[],videoId:s.videoId}))];
+ const order=[7,0,6,1,5,4,3,2];
+ assert.deepEqual(model.topicOrder(order,songs,"ho-chi-minh",saved),[0,1]);
+ assert.deepEqual(model.topicOrder(order,songs,"vietnam",saved),[6,5,4,3,2]);
+ assert.deepEqual(model.topicOrder(order,songs,"friendship",saved),[7]);
+ assert.deepEqual(model.topicOrder(order,songs,"culture",saved),[8]);
+ assert.deepEqual(model.topicOrder(order,songs,"travel",saved),[9]);
+ assert.deepEqual(model.topicOrder(order,songs,"all",saved),[...order,8,9]);
+ assert.equal(model.topicOrder(order,songs,"saved",saved).includes(0),false);
+ assert.equal(model.topicOrder(order,songs,"saved",saved).length,9);
+ assert.deepEqual(model.topicOrder(order,songs,"culture",[]),[]);
+});
+test("saved links accept only exact YouTube hosts and valid ids; saved data is sanitized",async()=>{
+ const model=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+ for(const url of ["https://youtu.be/abcdefghijk","https://www.youtube.com/watch?v=abcdefghijk&t=3","https://m.youtube.com/shorts/abcdefghijk"])assert.equal(model.youtubeId(url),"abcdefghijk");
+ for(const url of ["https://youtube.com.evil.example/watch?v=abcdefghijk","http://youtu.be/abcdefghijk","https://youtu.be/short","javascript:alert(1)","https://evil@youtu.be/abcdefghijk","https://www.youtube.com/playlist?list=abc"])assert.equal(model.youtubeId(url),undefined);
+ const good={videoId:"abcdefghijk",title:"  My link  ",topic:"culture"};
+ assert.deepEqual(model.readSavedVideos([good,good,{...good,topic:"bad"},{...good,videoId:orderedIds[2]},{...good,videoId:"ycPd3nJW1nc"}]),[{...good,title:"My link"}]);
+ assert.deepEqual(model.readSavedVideos(null),[]);
+});
+test("video-first workspace keeps native media controls, topic dock, separate browsing and playback scopes",()=>{
+ const tsx=app("presentation.tsx"),css=app("presentation.css");
+ assert.match(tsx,/className="vnm-dock"/);
+ assert.match(tsx,/visibleOrder=topicOrder\(order,songs,topic,savedVideos\)/);
+ assert.match(tsx,/playbackOrder=topicOrder\(order,songs,playScope,savedVideos\)/);
+ assert.match(tsx,/visibleOrder\.map/);
+ assert.match(tsx,/aria-pressed=\{topic===t.id\}/);
+ assert.doesNotMatch(tsx,/className="vnm-bar vnm-player-controls"/);
+ assert.match(tsx,/controls playsInline/);
+ assert.match(css,/\.vnm-dock\{grid-row:3/);
+ assert.match(css,/\.vnm-present \.vnm-grid aside\{display:none\}/);
+});
