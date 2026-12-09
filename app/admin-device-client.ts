@@ -613,3 +613,9 @@ export async function readRelaxSnapshot(){
  if(access.status!=="approved"||!access.owner)throw new AdminApiError("Cần Owner và thiết bị quản trị đã cấp quyền.",{device:access});
  return await secureApi("/api/apps/relax/snapshot",credential,access,{action:"snapshot"}) as unknown;
 }
+
+export async function changeRelaxRegistry(command:{action:string;target:string;expectedRevision?:number;expiresAt?:number}){
+ const {credential,access}=await approvedSession();
+ if(access.status!=="approved"||!access.owner)throw new AdminApiError("Cần Owner và thiết bị quản trị đã cấp quyền.",{device:access});
+ return await secureApi("/api/apps/relax/snapshot",credential,access,{action:"command",command}) as unknown;
+}
