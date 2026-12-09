@@ -112,6 +112,7 @@ function standaloneCenter(user: { displayName: string; email: string }): CenterB
   };
 }
 const systemTools: readonly SystemTool[] = [
+  { id: "tool-vietnam-music", name: "Giải trí (bản cũ)", href: "/tools/vietnam-music", category: "Tool", note: "Tuyến đã phát hành được giữ để quay lui; dữ liệu cũ không di chuyển tự động." },
   { ...russianTimeTrainerTool, note: russianTimeTrainerTool.description },
   {
     id: "tool-russian-daily",
