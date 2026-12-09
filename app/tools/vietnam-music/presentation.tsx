@@ -526,6 +526,7 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
       </aside>
     </div>
 
+    {!panel && message && <p className="vnm-toast" role="status">{message}<button className="vnm-icon-button" type="button" onClick={() => setMessage("")} aria-label={t("close")}><Icon name="close"/></button></p>}
     <nav className="vnm-dock" aria-label={t("videoOptions")}>
       <label className="vnm-topic-select"><Icon name="mountain"/><span>{t("topic")}<select value={topic} onChange={event => browse(event.target.value)} aria-label={t("topic")}>
         <option value="all">{t("all")}</option>{topics.map(group => <option key={group.id} value={group.id}>{group.title}</option>)}
@@ -711,6 +712,6 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
       {copyValue && <label className="vnm-copy">{t("copyFallback")}<input readOnly value={copyValue} onFocus={event => event.currentTarget.select()}/></label>}
       {message && <p role="status" className="vnm-dialog-status">{message}</p>}
     </Panel>}
-    {!panel && message && <p className="vnm-toast" role="status">{message}<button className="vnm-icon-button" type="button" onClick={() => setMessage("")} aria-label={t("close")}><Icon name="close"/></button></p>}
+
   </div>;
 }

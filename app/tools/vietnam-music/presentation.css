@@ -23,6 +23,7 @@
   isolation: isolate;
   overflow: hidden;
 }
+.vnm-root:has(> .vnm-toast) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
 .vnm-root *, .vnm-root *::before, .vnm-root *::after { box-sizing: border-box; }
 .vnm-root [hidden] { display: none !important; }
 .vnm-root button, .vnm-root a, .vnm-root input, .vnm-root select, .vnm-root textarea, .vnm-root summary { font: inherit; }
@@ -327,7 +328,7 @@
 .vnm-notes li > button:first-child { display: grid; text-align: left; gap: 4px; overflow-wrap: anywhere; }
 .vnm-notes li span { color: #bbcad9; font-size: .76rem; }
 .vnm-dialog-status, .vnm-toast { color: #ffe4a1; font-size: .88rem; }
-.vnm-toast { position: absolute; right: 12px; top: max(7px, env(safe-area-inset-top)); z-index: 1; max-width: calc(100% - 36px); display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 8px; background: #081624f0; border: 1px solid #b39355; border-radius: 9px; }
+.vnm-toast { justify-self: start; max-width: 100%; display: flex; align-items: center; gap: 8px; margin: 0; padding: 2px 6px 2px 10px; background: #081624; border: 1px solid #b39355; border-radius: 9px; }
 .vnm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 761px) and (max-height: 850px) {
   .vnm-root { --gap: 8px; }
