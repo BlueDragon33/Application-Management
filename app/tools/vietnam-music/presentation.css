@@ -50,8 +50,87 @@
 .vnm-present .vnm-now{padding:0 0 7px}.vnm-present .vnm-now h2{font-size:clamp(20px,3vw,37px)}
 @media(max-width:500px){.vnm-stage{border-radius:14px}.vnm-stage .vnm-caption{min-height:90px}}
 
-.vnm-present.vnm-root{padding:clamp(10px,1.8vw,22px)}.vnm-present header{margin-bottom:10px;padding-bottom:8px}.vnm-present header h1{font-size:clamp(21px,2.4vw,30px)}.vnm-present header a{display:none}.vnm-present .vnm-stage .vnm-media{max-height:43dvh}.vnm-present .vnm-stage .vnm-media.vnm-no-lyrics{max-height:65dvh}
+.vnm-present.vnm-root{padding:clamp(10px,1.8vw,22px)}.vnm-present header{margin-bottom:10px;padding-bottom:8px}.vnm-present header h1{font-size:clamp(21px,2.4vw,30px)}.vnm-present header a{display:none}
 
-.vnm-present .vnm-stage .vnm-caption{line-height:1.16;padding-block:12px}.vnm-present .vnm-stage .vnm-media:not(.vnm-no-lyrics){max-height:38dvh}.vnm-present .vnm-now p{margin-top:2px}
+.vnm-present .vnm-stage .vnm-caption{line-height:1.16;padding-block:12px}.vnm-present .vnm-now p{margin-top:2px}
 
 .vnm-caption-estimate{justify-self:center;color:#e3c88e;font-size:11px;letter-spacing:.04em;line-height:1.2}.vnm-present .vnm-caption-estimate{font-size:clamp(10px,1vw,12px)}
+
+/* Video-first layout. The stage owns the available viewport; lyrics are
+   compact subtitles, never a competing hero. Keep source aspect ratio. */
+.vnm-grid{grid-template-columns:minmax(0,1fr) clamp(210px,23vw,300px)}
+.vnm-grid.vnm-playlist-collapsed{grid-template-columns:minmax(0,1fr)}
+.vnm-now{padding:4px 0 10px}
+.vnm-now h2{font-size:clamp(22px,2.4vw,36px)}
+.vnm-stage .vnm-media{max-height:65vh;max-height:65dvh;aspect-ratio:16/9}
+.vnm-stage .vnm-caption{
+  min-height:0;padding:8px 14px;gap:3px;line-height:1.26;
+  background:#101625;
+}
+.vnm-stage .vnm-vi{font-size:clamp(14px,1.35vw,19px);font-weight:600}
+.vnm-stage .vnm-ru{font-size:clamp(15px,1.55vw,21px);font-weight:550}
+.vnm-stage .vnm-en{font-size:clamp(12px,1.15vw,16px)}
+.vnm-stage .vnm-caption-estimate{font-size:10px;line-height:1.15}
+.vnm-present.vnm-root{
+  display:flex;flex-direction:column;height:100vh;height:100dvh;
+  min-height:0;padding:8px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  gap:4px;overflow:auto;background:#080b12;
+}
+.vnm-present header{flex:0 0 auto;width:100%;max-width:none;margin:0;padding:0 0 4px;gap:4px}
+.vnm-present header small{display:none}
+.vnm-present header h1{font-size:clamp(14px,1.55vw,21px);line-height:1.1}
+.vnm-present .vnm-grid{display:flex;flex:1 0 0%;min-height:0;max-width:none;width:100%;margin:0}
+.vnm-present .vnm-main{
+  flex:1 1 auto;min-width:0;min-height:0;max-width:none;width:100%;margin:0;
+  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto auto;
+  align-content:stretch;align-items:center;gap:4px;
+  padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;
+}
+.vnm-present .vnm-now{grid-column:1;grid-row:1;padding:0;min-width:0}
+.vnm-present .vnm-now h2{margin:0;font-size:clamp(16px,1.8vw,24px);line-height:1.2}
+.vnm-present .vnm-now small{font-size:10px;letter-spacing:.03em}
+.vnm-present .vnm-now p{display:none}
+.vnm-present .vnm-main>.vnm-bar:nth-child(2){grid-column:2;grid-row:1;justify-content:flex-end}
+.vnm-present .vnm-stage{
+  grid-column:1/-1;grid-row:2;align-self:stretch;
+  display:flex;flex-direction:column;min-height:0;margin:0;border-radius:8px;
+  background:#000;box-shadow:none;border:1px solid #35435b;
+}
+.vnm-present .vnm-stage-rail{display:none}
+.vnm-present .vnm-stage .vnm-media,
+.vnm-present .vnm-stage .vnm-media.vnm-no-lyrics{
+  flex:1 1 0%;min-height:0;max-height:none;aspect-ratio:auto;width:100%;height:auto;
+  display:flex;align-items:center;justify-content:center;
+}
+.vnm-present .vnm-media>div,.vnm-present .vnm-media iframe,.vnm-present .vnm-media video{
+  width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;
+}
+.vnm-present .vnm-stage .vnm-caption{
+  flex:0 0 auto;min-height:0;max-height:29vh;max-height:29dvh;overflow-y:auto;
+  margin:0;padding:6px clamp(8px,1.5vw,20px);gap:2px;line-height:1.23;
+  border-top:1px solid #35435b;
+}
+.vnm-present .vnm-stage .vnm-vi{font-size:clamp(13px,1.45vw,20px)}
+.vnm-present .vnm-stage .vnm-ru{font-size:clamp(15px,1.65vw,23px)}
+.vnm-present .vnm-stage .vnm-en{font-size:clamp(12px,1.2vw,17px)}
+.vnm-present .vnm-main>.vnm-player-controls{grid-row:3;grid-column:1/-1}
+.vnm-present .vnm-main>.vnm-bar:not(.vnm-player-controls):nth-child(n+4){grid-row:4;grid-column:1/-1}
+.vnm-present .vnm-bar{gap:4px 8px;font-size:12px;padding:0}
+.vnm-present .vnm-bar label{white-space:nowrap}
+.vnm-present .vnm-bar button{padding:4px 9px;min-height:44px}
+.vnm-present .vnm-main>p{grid-column:1/-1;margin:0;font-size:11px}
+.vnm-present .vnm-main>p:empty{display:none}
+@media(max-width:820px){
+  .vnm-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:600px) and (orientation:portrait){
+  .vnm-present .vnm-main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto}
+  .vnm-present .vnm-main>.vnm-bar:nth-child(2){grid-column:1;grid-row:2;justify-content:flex-start}
+  .vnm-present .vnm-stage{grid-row:3}
+  .vnm-present .vnm-main>.vnm-player-controls{grid-row:4}
+  .vnm-present .vnm-main>.vnm-bar:not(.vnm-player-controls):nth-child(n+4){grid-row:5}
+  .vnm-present .vnm-stage .vnm-caption{max-height:34dvh}
+}
+@media(orientation:landscape) and (max-height:480px){
+  .vnm-present .vnm-main{min-height:340px}
+}
