@@ -26,7 +26,11 @@ export function Entertainment({access,oldSource,showMusic,onLibraryPlay,storageS
  const [openExternalFirst,setOpenExternalFirst]=useState(false),[showSource,setShowSource]=useState(false);
  const dialog=useRef<HTMLDialogElement>(null),mount=useRef<HTMLDivElement>(null),media=useRef<HTMLMediaElement|null>(null),yt=useRef<Player|null>(null);
  const writeLock=useRef(false),loadedRef=useRef(false),requestToken=useRef(0),queued=useRef({at:0,play:false}),syncAt=useRef(-1);
- const loopStart=useRef(0);
+ const loopStart=useRef(0), loopEnd=useRef<number|null>(null);
+ const activeSource=useRef<string|null>(null);
+ const progressQueue=useRef(new Map<string,number>());
+ const flushProgress=useRef<()=>void>(()=>{});
+ const updateLoop=(end:number|null)=>{loopEnd.current=end;setActiveEnd(end);};
  const groupList=allGroups(library.custom), currentEntry=selected?library.entries[selected.url]??selected:null;
  const byId=new Map(groupList.map(x=>[x.id,x]));
  const breadcrumbs=[];for(let g=group,i=0;g&&i<14;i++){const node=byId.get(g);if(!node)break;breadcrumbs.unshift(node);g=node.parent;}
@@ -48,8 +52,35 @@ export function Entertainment({access,oldSource,showMusic,onLibraryPlay,storageS
   try{const r=await access(change);if("data" in r){setLibrary(r.data);setLoaded(true);loadedRef.current=true;if(!background)setStatus("Đã lưu vào tài khoản.");return r.data;}
    setStatus(r.error);return null;
   }catch{setStatus("Chưa lưu lên tài khoản. Nội dung đang nhập vẫn giữ nguyên.");return null;}
-  finally{writeLock.current=false;setBusy(false);}
+  finally{writeLock.current=false;setBusy(false);queueMicrotask(()=>flushProgress.current());}
  },[access]);
+ useEffect(()=>{
+  flushProgress.current=()=>{
+   if(writeLock.current)return;
+   const next=progressQueue.current.entries().next().value;
+   if(!next)return;
+   const [url,at]=next;
+   progressQueue.current.delete(url);
+   void write({type:"progress",url,at},true);
+  };
+  return()=>{flushProgress.current=()=>{};};
+ },[write]);
+ const persistPosition=useCallback((url:string,at:number)=>{
+  if(activeSource.current!==url||loopEnd.current!==null||!Number.isFinite(at))return;
+  const second=Math.max(0,Math.floor(at));
+  if(second===syncAt.current)return;
+  syncAt.current=second;
+  progressQueue.current.set(url,second);flushProgress.current();
+ },[]);
+ function persistBeforeLeaving(){
+  if(!selected||!playing||showSource||failure)return;
+  try {const reported=media.current?.currentTime??yt.current?.getCurrentTime();
+    if(reported!==undefined)persistPosition(selected.url,reported);
+  }catch{}
+ }
+ function returnToMusic(){
+  persistBeforeLeaving();activeSource.current=null;setSelected(null);setPlaying(false);updateLoop(null);showMusic();
+ }
  useEffect(()=>{
   const el=dialog.current;if(!el)return;
   if(panel&&!el.open)el.showModal();
@@ -90,11 +121,13 @@ export function Entertainment({access,oldSource,showMusic,onLibraryPlay,storageS
   const p=yt.current;try{if(p){p.seekTo(t,true);if(play)p.playVideo();}}catch{}
  }
  function select(e:Entry,moment?:Moment){
+  persistBeforeLeaving();
+  activeSource.current=e.url;
   setShowSource(false);
   if(e.kind==="link"||openExternalFirst){setShowSource(true);setStatus("Nguồn này mở ở tab riêng.");}
   setFailure(false);setPlaying(false);
   const t=moment?.at??e.progress??e.start;
-  loopStart.current=moment?.at??0;setActiveEnd(moment?.end??null);
+  loopStart.current=moment?.at??0;updateLoop(moment?.end??null);
   syncAt.current=t;
   onLibraryPlay();
   if(selected?.url===e.url){move(t,true);close();return;}
@@ -115,13 +148,13 @@ export function Entertainment({access,oldSource,showMusic,onLibraryPlay,storageS
     instance=new w.YT.Player(node,{videoId:selected.videoId!,playerVars:{origin:location.origin,start:queued.current.at,autoplay:1,playsinline:1,rel:0},events:{
       onReady:()=>{if(live&&instance){yt.current=instance;instance.seekTo(queued.current.at,true);if(queued.current.play)instance.playVideo();}},
       onError:()=>{if(live){setFailure(true);setPlaying(false);}},
-      onStateChange:e=>{if(live)setPlaying(e.data===1);}
+      onStateChange:e=>{if(live){setPlaying(e.data===1);if(e.data===2&&yt.current){try{persistPosition(selected.url,yt.current.getCurrentTime())}catch{}}}}
     }});
     window.clearInterval(wait);
   },80);
   const tick=window.setInterval(()=>{try{if(yt.current)setCurrent(Math.floor(yt.current.getCurrentTime()));}catch{}},250);
   return()=>{live=false;window.clearTimeout(end);window.clearInterval(wait);window.clearInterval(tick);yt.current=null;try{instance?.destroy();}catch{}host.replaceChildren();};
- },[selected,showSource]);
+ },[selected,showSource,persistPosition]);
  useEffect(()=>{
    if(activeEnd!==null&&current>=activeEnd&&currentEntry){
      move(loopStart.current,true);
@@ -129,9 +162,8 @@ export function Entertainment({access,oldSource,showMusic,onLibraryPlay,storageS
  },[activeEnd,current,currentEntry]);
  useEffect(()=>{
    if(!playing||!selected||Math.abs(current-syncAt.current)<30||writeLock.current||activeEnd!==null)return;
-   syncAt.current=current;
-   void write({type:"progress",url:selected.url,at:current},true);
- },[playing,selected,current,activeEnd,write]);
+   persistPosition(selected.url,current);
+ },[playing,selected,current,activeEnd,persistPosition]);
  const suggestion=form==="link"?suggestGroup(name):"";
  const format=(e:Entry)=>e.kind==="youtube"?"YouTube":e.kind==="media"?"Tệp phát trực tiếp":"Link web";
  return <section className="ent-shell" aria-label="Thư viện Giải trí">
@@ -143,17 +175,17 @@ export function Entertainment({access,oldSource,showMusic,onLibraryPlay,storageS
    {((currentEntry?.kind!=="link"&&!showSource&&!failure&&currentEntry)||oldSource)&&<button onClick={()=>saveMoment()}>✦ Lưu khoảnh khắc</button>}
   </nav>
   {currentEntry&&<div className="ent-player">
-   <header><h2>{currentEntry.name}</h2><button onClick={()=>{setSelected(null);setPlaying(false);setActiveEnd(null);showMusic();}}>Về Giai điệu Việt Nam</button></header>
+   <header><h2>{currentEntry.name}</h2><button onClick={returnToMusic}>Về Giai điệu Việt Nam</button></header>
    {!showSource&&!failure&&currentEntry.kind==="youtube"&&<div className="ent-frame" ref={mount} />}
    {!showSource&&!failure&&currentEntry.kind==="media"&&(
     /\.(mp3|m4a|ogg|wav|aac)$/i.test(new URL(currentEntry.url).pathname)
-    ? <audio controls autoPlay preload="metadata" src={currentEntry.url} ref={el=>{media.current=el}} onLoadedMetadata={()=>move(queued.current.at,true)} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onTimeUpdate={e=>setCurrent(Math.floor(e.currentTarget.currentTime))} onError={()=>setFailure(true)}/>
-    : <video controls playsInline autoPlay preload="metadata" src={currentEntry.url} ref={el=>{media.current=el}} onLoadedMetadata={()=>move(queued.current.at,true)} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onTimeUpdate={e=>setCurrent(Math.floor(e.currentTarget.currentTime))} onError={()=>setFailure(true)}/>)}
+    ? <audio controls autoPlay preload="metadata" src={currentEntry.url} ref={el=>{media.current=el}} onLoadedMetadata={()=>move(queued.current.at,true)} onPlay={()=>setPlaying(true)} onPause={e=>{setPlaying(false);persistPosition(currentEntry.url,e.currentTarget.currentTime)}} onTimeUpdate={e=>setCurrent(Math.floor(e.currentTarget.currentTime))} onError={()=>setFailure(true)}/>
+    : <video controls playsInline autoPlay preload="metadata" src={currentEntry.url} ref={el=>{media.current=el}} onLoadedMetadata={()=>move(queued.current.at,true)} onPlay={()=>setPlaying(true)} onPause={e=>{setPlaying(false);persistPosition(currentEntry.url,e.currentTarget.currentTime)}} onTimeUpdate={e=>setCurrent(Math.floor(e.currentTarget.currentTime))} onError={()=>setFailure(true)}/>)}
    {(showSource||failure)&&<p>{failure?"Nguồn không phát được trong app.":"Đang dùng chế độ mở nguồn gốc."} {currentEntry.kind!=="link"&&showSource&&<button onClick={()=>setShowSource(false)}>Phát trong app</button>}</p>}
    <div className="ent-tools"><a href={currentEntry.kind==="youtube"&&current>0?currentEntry.url+"&t="+current+"s":currentEntry.url} rel="noopener noreferrer" target="_blank">Mở nguồn gốc ↗</a>
     {currentEntry.kind!=="link"&&!showSource&&!failure&&<button onClick={()=>void write({type:"progress",url:currentEntry.url,at:current})}>Lưu vị trí {clock(current)}</button>}
-    {activeEnd!==null&&<button onClick={()=>setActiveEnd(null)}>Tắt lặp đoạn</button>}</div>
-   {currentEntry.moments.length>0&&<div className="ent-tools" aria-label="Mốc trên video">{currentEntry.moments.map(m=><button key={m.id} onClick={()=>{loopStart.current=m.at;setActiveEnd(m.end??null);move(m.at,true)}}>{clock(m.at)} · {m.label}</button>)}</div>}
+    {activeEnd!==null&&<button onClick={()=>updateLoop(null)}>Tắt lặp đoạn</button>}</div>
+   {currentEntry.moments.length>0&&<div className="ent-tools" aria-label="Mốc trên video">{currentEntry.moments.map(m=><button key={m.id} onClick={()=>{loopStart.current=m.at;updateLoop(m.end??null);move(m.at,true)}}>{clock(m.at)} · {m.label}</button>)}</div>}
    {status&& !panel&&<p role="status">{status}</p>}
   </div>}
   <dialog ref={dialog} className="ent-dialog" onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===e.currentTarget)close()}} aria-labelledby="ent-title">
@@ -192,7 +224,7 @@ export function Entertainment({access,oldSource,showMusic,onLibraryPlay,storageS
       {e.moments.length>0&&<div className="ent-tools">{e.moments.map(m=><button key={m.id} onClick={()=>select(e,m)}>{clock(m.at)} · {m.label}</button>)}</div>}
      </article>)}</div>
     </>}
-    {panel==="settings"&&<button onClick={()=>{close();setSelected(null);setPlaying(false);setActiveEnd(null);showMusic()}}>Giai điệu Việt Nam</button>}
+    {panel==="settings"&&<button onClick={()=>{close();returnToMusic()}}>Giai điệu Việt Nam</button>}
     <p role="status">{status||(!loaded?"Đang tải thư viện…":"")}</p>{!loaded&&<button onClick={()=>void refresh()}>Thử tải lại</button>}
    </div>
   </dialog>
