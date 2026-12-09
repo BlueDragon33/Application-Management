@@ -606,3 +606,10 @@ export const roleLabels: Record<ControlRole, string> = {
   owner: "Chủ hệ thống",
 };
 
+
+/** Relax uses its own private service binding; never the Bơi Ếch bridge. */
+export async function readRelaxSnapshot(){
+ const {credential,access}=await approvedSession();
+ if(access.status!=="approved"||!access.owner)throw new AdminApiError("Cần Owner và thiết bị quản trị đã cấp quyền.",{device:access});
+ return await secureApi("/api/apps/relax/snapshot",credential,access,{action:"snapshot"}) as unknown;
+}
