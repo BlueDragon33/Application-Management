@@ -109,6 +109,21 @@ for (const secretName of ["GROWUP_CONTROL_SERVICE_SECRET", "PRICE_REPORT_CONTROL
 if (source.includes(LEGACY_SITES_D1_ID) || source.includes(LOCAL_D1_ID)) throw new Error("Generated preview config references a forbidden D1 identity.");
 if (source.includes(".chatgpt.site")) throw new Error("Generated preview config contains a ChatGPT Sites fallback.");
 
+// Preview only. Opt in only after the isolated Relax Worker is approved.
+// Target is intentionally fixed; no arbitrary URL or production service selector.
+const relaxBinding = text("RELAX_CONTROL_PREVIEW_ENABLED");
+if (relaxBinding && relaxBinding !== "true" && relaxBinding !== "false") {
+  throw new Error("RELAX_CONTROL_PREVIEW_ENABLED must be true, false or unset.");
+}
+if (relaxBinding === "true") {
+  const marker = '  "name": "application-management-preview",';
+  if (source.split(marker).length !== 2 || /"services"\s*:/.test(source)) {
+    throw new Error("Unexpected App-Management Preview template; refusing to set RELAX_CONTROL.");
+  }
+  const service = { binding: "RELAX_CONTROL", service: "relax-managed-preview", entrypoint: "RelaxControl" };
+  source = source.replace(marker, marker + "\n  \"services\": [" + JSON.stringify(service) + "],");
+}
+
 fs.writeFileSync(OUTPUT, source);
 console.log("Application Management Cloudflare preview config materialized safely.");
 console.log("Worker: application-management-preview");
