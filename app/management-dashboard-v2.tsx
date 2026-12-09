@@ -38,6 +38,7 @@ type SystemTool = {
   parentAppId?: string;
   parentLabel?: string;
   manageHref?: string;
+  launchOnly?: boolean;
 };
 
 type AppLauncherMode = "grid" | "list";
@@ -115,10 +116,18 @@ const systemTools: readonly SystemTool[] = [
   { ...russianTimeTrainerTool, note: russianTimeTrainerTool.description },
   {
     id: "tool-vietnam-music",
-    name: "Giai điệu Việt Nam · Мелодии Вьетнама",
+    name: "Giải trí",
     href: "/tools/vietnam-music",
     category: "Tool",
-    note: "Trình chiếu 8 tiết mục Việt–Nga, nạp gói lời tam ngữ và video riêng tại thiết bị; không tải media lên server.",
+    note: "Lưu phim, ca nhạc và video học theo chủ đề; giữ danh sách Giai điệu Việt Nam.",
+  },
+  {
+    id: "tool-rdm-study-v40",
+    name: "RDM · Học tiếng Nga",
+    href: "https://rdm-study-v40.boiech-ai.workers.dev/",
+    category: "Tool",
+    note: "Mở bản học tiếng Nga v40. RDM tự kiểm tra quyền truy cập riêng qua Cloudflare.",
+    launchOnly: true,
   },
   {
     id: "tool-russian-daily",
@@ -1319,7 +1328,7 @@ function ToolRow({ tool, parentSummary, offline = false }: { tool: SystemTool; p
     <strong>—</strong>
     <b data-state={state} title={tool.note}><i/>{status}</b>
     <Link className="amv2-web-action" href={tool.href}>Mở</Link>
-    <Link className="amv2-manage-action" href={tool.manageHref ?? tool.href}>{tool.parentAppId ? "Bauman Admin" : "Quản trị"}</Link>
+    {tool.launchOnly ? <span>—</span> : <Link className="amv2-manage-action" href={tool.manageHref ?? tool.href}>{tool.parentAppId ? "Bauman Admin" : "Quản trị"}</Link>}
   </div>;
 }
 
@@ -1554,7 +1563,7 @@ function ApplicationsView({ apps, tools, summaryMap, devices, webBusy, launchWeb
         description: tool.note,
         kind: "tool" as const,
         href: tool.href,
-        manageHref: tool.manageHref ?? tool.href,
+        manageHref: tool.launchOnly ? undefined : tool.manageHref ?? tool.href,
         parentAppId: tool.parentAppId,
         parentLabel: tool.parentLabel,
         connection,

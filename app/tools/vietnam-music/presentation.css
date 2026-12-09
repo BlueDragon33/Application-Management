@@ -377,3 +377,10 @@
   .vnm-root { overflow: auto; }
   .vnm-grid, .vnm-presentation .vnm-grid { min-height: 270px; }
 }
+
+/* Account library and music presentation share one stage; compact tools live in its existing popup. */
+.vnm-main > .ent-cinema { display: contents; }
+.vnm-main .ent-cinema .ent-player { margin: 0; min-height: 0; border-color: #9c793a; background: #101b29; overflow: auto; }
+.vnm-main .ent-cinema .ent-frame { max-height: 55svh; }
+.vnm-youtube-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.vnm-youtube-controls button { min-height: 36px; padding: 4px 10px; }

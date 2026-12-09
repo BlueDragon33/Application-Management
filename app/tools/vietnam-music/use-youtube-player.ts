@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 type Player = {
   destroy(): void;
   playVideo(): void;
+  pauseVideo(): void;
   seekTo(time: number, allowSeekAhead: boolean): void;
   getCurrentTime(): number;
   getDuration(): number;
@@ -81,7 +82,7 @@ export function useYoutubePlayer(videoId: string | undefined, initialTime: numbe
       clearInterval(poll);
       clearTimeout(deadline);
       script.removeEventListener("error", fail);
-      player.current?.destroy();
+      try { player.current?.destroy(); } catch {}
       player.current = null;
       host.replaceChildren();
     };

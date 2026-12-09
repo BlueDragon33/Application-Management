@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { localMedia } from "./device-media";
+import { Entertainment } from "./entertainment";
+import type { Change } from "./entertainment-model";
+import type { LibraryReply } from "./entertainment-d1";
 import { Icon } from "./icons";
 import { languages, translate, type Language } from "./labels";
 import { defaultTopics, libraryCatalog, migrateLibrary, moveTrack, readLibrary, visibleTracks, type Library, type Note } from "./library-model";
@@ -85,8 +88,9 @@ function Panel({ title, closeLabel, onClose, side, children }: { title: string; 
   </dialog>;
 }
 
-export default function Presentation({ storageScope, initialProgram, saveProgram }: {
+export default function Presentation({ storageScope, initialProgram, saveProgram, entertainmentAccess }: {
   storageScope: string; initialProgram?: Song[]; saveProgram?: (json: string) => Promise<boolean>;
+  entertainmentAccess?: (change?: Change) => Promise<LibraryReply>;
 }) {
   const base = "am:vn-music:v1:" + storageScope;
   const libraryKey = base + ":library";
@@ -114,6 +118,9 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
   const [clock, setClock] = useState({ time: 0, duration: 0 });
   const [mediaError, setMediaError] = useState(false);
   const [mediaRetries, setMediaRetries] = useState(0);
+  const [libraryPlaying, setLibraryPlaying] = useState(false);
+  const [libraryRequest, openAccountLibrary] = useState(0);
+  const [accountCount, setAccountCount] = useState<number>();
   const [durations, setDurations] = useState<Record<string, number>>({});
   const root = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -137,7 +144,7 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
   const localSource = media[selection.id];
   const prefersYouTube = (sourceChoice[selection.id] ?? (selection.id === "local-vi" ? "youtube" : "device")) === "youtube";
   const src = prefersYouTube && song?.videoId ? undefined : localSource;
-  const onlineId = !src && selection.play ? song?.videoId : undefined;
+  const onlineId = !libraryPlaying && !src && selection.play ? song?.videoId : undefined;
   const cfg = timings[selection.id] ?? defaults();
   const opening = videoOpeningSeconds(src ? undefined : song?.videoId);
   const automatic = automaticCaption(cfg, song?.lines ?? [], onlineId ? song?.cue : undefined, clock.duration, clock.time, onlineId);
@@ -156,6 +163,18 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
     if (nextRef.current) chooseTrack(nextRef.current, true);
   }, [chooseTrack]);
   const { mount: youtubeMount, player: youtubePlayer, status: youtubeStatus } = useYoutubePlayer(onlineId, selection.time, mediaRetries, finishTrack);
+  const oldSource = song?.videoId && !src && !libraryPlaying && youtubeStatus === "ready" && onlineId
+    ? { url: watchUrl(song.videoId), name: song.title, position: () => { try { return youtubePlayer.current?.getCurrentTime() ?? clock.time; } catch { return clock.time; } } }
+    : undefined;
+  const accountLabel = { vi: "Thư viện", ru: "Медиатека", en: "Library" }[prefs.language];
+  const localLabel = { vi: "Danh sách trên máy", ru: "Список на устройстве", en: "On-device playlist" }[prefs.language];
+  const playAgain = { vi: "Bấm để phát YouTube", ru: "Нажмите для воспроизведения", en: "Click to play YouTube" }[prefs.language];
+  function pauseForAccountLibrary() {
+    video.current?.pause();
+    try { youtubePlayer.current?.pauseVideo(); } catch {}
+    setSelection(previous => ({ ...previous, play: false, time: clock.time }));
+    setLibraryPlaying(true);
+  }
 
   useEffect(() => {
     const load = window.setTimeout(() => {
@@ -418,7 +437,7 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
     "--vnm-caption-scale": prefs.size / 100,
   } as CSSProperties;
   const filesDisabled = !ready || busy;
-  const dialogTitle = panel === "track" ? target?.title ?? t("videoOptions") : panel === "library" ? t("savedLinks") : panel ? t(panel) : "";
+  const dialogTitle = panel === "track" ? target?.title ?? t("videoOptions") : panel === "library" ? localLabel : panel ? t(panel) : "";
   const visibleLangs = languages.filter(language => prefs.enabled[language]);
   const notesTrack = noteTarget ?? selection.id;
   const notesTime = notesTrack === selection.id ? clock.time : 0;
@@ -434,7 +453,7 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
       <Link href="/" className="vnm-brand" aria-label={t("launcher")} title={t("launcher")}><Icon name="lotus"/></Link>
       <h1>Giai điệu Việt Nam <small>· Мелодии Вьетнама</small></h1>
       <div className="vnm-header-actions">
-        <button className="vnm-count" type="button" onClick={() => openPanel("library")} aria-label={`${t("savedLinks")} · ${libraryCount}`}><Icon name="bookmark"/><span>{t("savedLinks")}</span><strong>{libraryCount}</strong></button>
+        <button className="vnm-count" type="button" onClick={() => entertainmentAccess ? openAccountLibrary(n=>n+1) : openPanel("library")} aria-label={accountLabel}><Icon name="bookmark"/><span>{accountLabel}</span>{accountCount!==undefined&&<strong>{accountCount}</strong>}</button>
         <button type="button" className="vnm-icon-button" aria-label={t(mode ? "exit" : "fullscreen")} title={t(mode ? "exit" : "fullscreen")} onClick={() => void toggleMode(mode ? undefined : "cinema")}><Icon name={mode ? "close" : "fullscreen"}/></button>
         <div className="vnm-languages" aria-label="VI / RU / EN">
           {languages.map(language => <button key={language} type="button" aria-pressed={language === prefs.language} onClick={() => updatePrefs({ ...prefs, language })}>{language.toUpperCase()}</button>)}
@@ -445,7 +464,9 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
 
     <div className={`vnm-grid${sidebar ? "" : " vnm-grid-wide"}`}>
       <section className="vnm-main" aria-label={t("video")}>
-        <div className="vnm-stage" data-player>
+        {entertainmentAccess&&<Entertainment storageScope={storageScope} access={entertainmentAccess} compact libraryRequest={libraryRequest} onCount={setAccountCount}
+          oldSource={oldSource} showMusic={()=>setLibraryPlaying(false)} onLibraryPlay={pauseForAccountLibrary}/>}
+        {!libraryPlaying&&<div className="vnm-stage" data-player>
           {src ? <video key={src} ref={video} src={src} controls playsInline autoPlay={selection.play} preload="metadata"
             onLoadedMetadata={event => {
               const duration = event.currentTarget.duration;
@@ -469,20 +490,24 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
                   <button type="button" onClick={() => setMediaRetries(number => number + 1)}>{t("retry")}</button>
                   {localSource && <button type="button" onClick={() => selectSource(selection.id, "device")}>{t("useDevice")}</button>}
                   <a target="_blank" rel="noopener noreferrer" href={watchUrl(onlineId)}>{t("original")}</a>
-                </> : song?.videoId ? <button className="vnm-primary" type="button" onClick={() => chooseTrack(selection.id, true)}><Icon name="play"/>{t("play")} · YouTube</button>
+                </> : song?.videoId ? <button className="vnm-primary" type="button" onClick={() => chooseTrack(selection.id, true, selection.time)}><Icon name="play"/>{t("play")} · YouTube</button>
                   : song && <FileInput label={t("chooseMp4")} disabled={filesDisabled} onFile={file => void storeMedia(song.id, file)}/>}
               </div>
             </div>}
           </>}
           {mediaError && <p className="vnm-media-status" role="status">{t("videoError")}</p>}
           {onlineId && youtubeStatus === "connecting" && <span className="vnm-sr" role="status">{t("loading")}</span>}
-        </div>
-        {!!song?.lines.length && !!visibleLangs.length && <div className={`vnm-caption vnm-caption-${prefs.position}`} aria-label={t("captions")}>
+        </div>}
+        {!libraryPlaying&&onlineId&&youtubeStatus==="ready"&&clock.time<1&&<div className="vnm-youtube-controls">
+          <button type="button" onClick={()=>youtubePlayer.current?.playVideo()}>{playAgain}</button>
+          <a target="_blank" rel="noopener noreferrer" href={watchUrl(onlineId)}>{t("original")}</a>
+        </div>}
+        {!libraryPlaying&&!!song?.lines.length && !!visibleLangs.length && <div className={`vnm-caption vnm-caption-${prefs.position}`} aria-label={t("captions")}>
           {currentLine ? visibleLangs.map(language => <div key={language} lang={language} className={`vnm-${language}`}>{currentLine[language]}</div>)
             : <span>{t(prefs.lyricMode === "manual" ? "manualWaiting" : "waiting")}</span>}
           {prefs.lyricMode === "auto" && (currentLine || clock.duration > 0) && <small>{automatic.source === "estimated" && onlineId && opening !== undefined ? `${t("locked")} ${fmt(opening)} · ${t("estimatedAfter")}` : t(automatic.source)}</small>}
         </div>}
-        {(!sidebar || mode === "presentation") && song && <div className="vnm-program-nav">
+        {!libraryPlaying&&(!sidebar || mode === "presentation") && song && <div className="vnm-program-nav">
           <button type="button" className="vnm-icon-button" aria-label={t("previous")} disabled={!previous} onClick={() => previous && chooseTrack(previous, true)}><Icon name="left"/></button>
           <span>{song.title}</span>
           <button type="button" className="vnm-icon-button" aria-label={t("next")} disabled={!next} onClick={() => next && chooseTrack(next, true)}><Icon name="right"/></button>
@@ -509,7 +534,7 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
                   const device = !!media[id] && (id !== selection.id || !!src) || !track.videoId;
                   const duration = durations[device ? id : track.videoId!];
                   return <li key={id} className={id === selection.id ? "vnm-track-active" : undefined}>
-                    <button className="vnm-track-select" type="button" aria-current={id === selection.id} onClick={() => selectVisible(id)}>
+                    <button className="vnm-track-select" type="button" aria-current={id === selection.id} onClick={() => { if (!libraryPlaying) selectVisible(id); }} disabled={libraryPlaying}>
                       <span className="vnm-index">{full.indexOf(id) + 1}.</span>
                       <span className="vnm-thumb"><Icon name={device ? "file" : "play"}/>{track.videoId && !device && <img src={`https://i.ytimg.com/vi/${track.videoId}/mqdefault.jpg`} alt="" loading="lazy" decoding="async" onError={event => { event.currentTarget.hidden = true; }}/>}</span>
                       <span className="vnm-track-title"><strong>{track.title}</strong><small><Icon name={device ? "file" : "play"}/>{device ? "MP4" : "YouTube"}</small></span>
@@ -531,7 +556,7 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
       <label className="vnm-topic-select"><Icon name="mountain"/><span>{t("topic")}<select value={topic} onChange={event => browse(event.target.value)} aria-label={t("topic")}>
         <option value="all">{t("all")}</option>{topics.map(group => <option key={group.id} value={group.id}>{group.title}</option>)}
       </select></span></label>
-      <button type="button" onClick={() => openPanel("library")}><Icon name="bookmark"/><span>{t("savedLinks")} <strong>{libraryCount}</strong></span></button>
+      <button type="button" onClick={() => entertainmentAccess ? openAccountLibrary(n=>n+1) : openPanel("library")}><Icon name="bookmark"/><span>{accountLabel}{accountCount!==undefined&&<> <strong>{accountCount}</strong></>}</span></button>
       <button type="button" className="vnm-primary" onClick={() => mode ? void toggleMode() : openPanel("presentation")}><Icon name="screen"/><span>{t(mode ? "exit" : "presentation")}</span></button>
       <button type="button" onClick={() => { setNoteTarget(undefined); openPanel("notes"); }}><Icon name="notes"/><span>{t("notes")}</span></button>
       <button type="button" onClick={() => openPanel("share")}><Icon name="share"/><span>{t("share")}</span></button>
@@ -540,6 +565,7 @@ export default function Presentation({ storageScope, initialProgram, saveProgram
     </nav>
 
     {panel && <Panel key={panel} title={dialogTitle} closeLabel={t("close")} onClose={() => { setMessage(""); setPanel(undefined); }} side={panel === "notes"}>
+      {panel === "settings"&&<button type="button" onClick={()=>openPanel("library")}>{localLabel} · {libraryCount}</button>}
       {panel === "presentation" && <div className="vnm-form">
         <button type="button" className="vnm-primary" onClick={() => void toggleMode("cinema")}><Icon name="fullscreen"/>{t("cinema")}</button>
         <button type="button" onClick={() => { setPlaylistOpen(true); void toggleMode("presentation"); }}><Icon name="screen"/>{t("program")}</button>
