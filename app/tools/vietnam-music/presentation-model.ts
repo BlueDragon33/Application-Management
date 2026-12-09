@@ -131,3 +131,53 @@ export function automaticCaption(c:Timing, lines:Line[], cue:LyricCue|undefined,
   const weights=lines.map(l=>Math.min(16,Math.max(2,l.vi.trim().split(/\s+/u).length)));
   return {index:lineAt(c,lines.length,duration,time,weights,videoOpeningSeconds(videoId)),source:"estimated"};
 }
+
+/** Topic browsing is independent of the immutable eight-track lyric program. */
+export const musicTopics = [
+  {id:"all",title:"Trang chủ",icon:"⌂",description:"Toàn bộ chương trình và các liên kết đã lưu."},
+  {id:"ho-chi-minh",title:"Bác Hồ trong trái tim",icon:"★",description:"Các ca khúc về Chủ tịch Hồ Chí Minh."},
+  {id:"vietnam",title:"Tự hào Việt Nam",icon:"🇻🇳",description:"Năm ca khúc trong bộ trình chiếu Việt – Nga – Anh."},
+  {id:"friendship",title:"Việt – Nga thắm tình hữu nghị",icon:"🇷🇺",description:"Âm nhạc kết nối Việt Nam và Nga."},
+  {id:"culture",title:"Văn hóa Việt Nam",icon:"✿",description:"Lưu các video về văn hóa, nghệ thuật và truyền thống."},
+  {id:"travel",title:"Du lịch Việt Nam",icon:"⌖",description:"Lưu các video khám phá Việt Nam."},
+  {id:"saved",title:"Danh sách đã lưu",icon:"♡",description:"Các liên kết YouTube đã lưu theo chủ đề."},
+] as const;
+export type MusicTopic = typeof musicTopics[number]["id"];
+export type ContentTopic = Exclude<MusicTopic,"all"|"saved">;
+export type SavedVideo = {videoId:string;title:string;topic:ContentTopic};
+export function isContentTopic(value:unknown):value is ContentTopic {
+  return musicTopics.some(t=>t.id===value&&t.id!=="all"&&t.id!=="saved");
+}
+export function youtubeId(input:string):string|undefined {
+  try {
+    const u=new URL(input.trim());
+    if(u.protocol!=="https:"||u.username||u.password||u.port)return;
+    const h=u.hostname.toLowerCase(), p=u.pathname.split("/").filter(Boolean);
+    let id:string|null|undefined;
+    if(h==="youtu.be"&&p.length===1)id=p[0];
+    else if(["youtube.com","www.youtube.com","m.youtube.com","music.youtube.com"].includes(h)){
+      if(u.pathname==="/watch")id=u.searchParams.get("v");
+      else if(p.length===2&&["shorts","embed","live"].includes(p[0]))id=p[1];
+    }
+    return id&&/^[A-Za-z0-9_-]{11}$/.test(id)?id:undefined;
+  }catch{return undefined}
+}
+export function readSavedVideos(value:unknown):SavedVideo[] {
+  if(!Array.isArray(value))return [];
+  const result:SavedVideo[]=[], seen=new Set<string>();
+  for(const entry of value.slice(0,200)){
+    if(!object(entry)||typeof entry.videoId!=="string"||!/^[A-Za-z0-9_-]{11}$/.test(entry.videoId)||typeof entry.title!=="string"||!entry.title.trim()||entry.title.length>200||!isContentTopic(entry.topic)||seen.has(entry.videoId)||orderedIds.includes(entry.videoId)||entry.videoId===hoChiMinhVietnameseVideoId)continue;
+    seen.add(entry.videoId);result.push({videoId:entry.videoId,title:entry.title.trim(),topic:entry.topic});
+  }
+  return result;
+}
+export function trackTopic(id:string,saved:readonly SavedVideo[]):ContentTopic|undefined {
+  if(id==="local-ru"||id==="local-vi")return "ho-chi-minh";
+  if(orderedIds.slice(2,7).includes(id))return "vietnam";
+  if(id===orderedIds[7])return "friendship";
+  return saved.find(s=>"saved:"+s.videoId===id)?.topic;
+}
+export function topicOrder(order:number[],songs:readonly Song[],topic:MusicTopic,saved:readonly SavedVideo[]):number[] {
+  const full=[...order.filter(i=>i>=0&&i<orderedIds.length&&i<songs.length),...songs.slice(orderedIds.length).map((_,i)=>i+orderedIds.length)];
+  return full.filter(i=>topic==="all"||(topic==="saved"?!!songs[i]?.videoId:trackTopic(songs[i]?.id??"",saved)===topic));
+}
