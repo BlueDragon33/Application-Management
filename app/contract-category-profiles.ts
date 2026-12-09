@@ -51,6 +51,13 @@ export const contractCategoryProfiles: Record<ApplicationCategory, ContractCateg
     recommendedContractCapabilities: ["deviceRegistry", "deviceApproval", "deviceBlock", "audit", "reports", "webLaunch"],
     devicePolicy: "Registry kế toán riêng · local-first khi phù hợp · dữ liệu nghiệp vụ ở client.",
   },
+  "Giải trí": {
+    category: "Giải trí",
+    defaultCapabilities: ["Thiết bị & truy cập", "Phiên & thu hồi", "Nhật ký"],
+    defaultGuardrails: ["Không đưa nội dung thư viện hoặc lịch sử xem về control-plane", "Không tự cấp quyền từ phiên đăng nhập trung tâm", "Không tuyên bố connected khi chưa có bằng chứng"],
+    recommendedContractCapabilities: ["deviceRegistry", "deviceApproval", "deviceBlock", "sessions", "audit", "webLaunch"],
+    devicePolicy: "Registry riêng của client · phê duyệt rõ ràng · kiểm quyền server-side.",
+  },
   "Kỹ thuật": {
     category: "Kỹ thuật",
     defaultCapabilities: ["Thiết bị", "Runtime", "Feature flags", "Policy", "Audit"],
