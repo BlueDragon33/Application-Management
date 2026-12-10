@@ -33,7 +33,8 @@ export async function forwardRelaxRuntime(request,{identity,service,primaryEmail
    const row=await legacyDb.prepare("SELECT program_json FROM vietnam_music_programs WHERE owner_email=?1").bind(identity.email).first();
    if(row)legacyProgram={email:identity.email,json:row.program_json};
   }
-  const response=await service.request({...(legacyProgram?{legacyProgram}:{}),path,method:request.method,user:identity?{userId:"production:"+identity.email,email:identity.email}:null,managementSession:identity?.sessionHash,primaryEmail:primary,sessionCookie,body,metadata:{ua:(request.headers.get("user-agent")??"").slice(0,512),ip:request.headers.get("cf-connecting-ip")??null}});
+  const hint=path==="/api/session"&&request.method==="GET"?request.headers.get("x-relax-device-hint"):null;
+  const response=await service.request({...(legacyProgram?{legacyProgram}:{}),path,method:request.method,user:identity?{userId:"production:"+identity.email,email:identity.email}:null,managementSession:identity?.sessionHash,primaryEmail:primary,sessionCookie,body,metadata:{...(hint==="phone"||hint==="tablet"?{deviceHint:hint}:{}),ua:(request.headers.get("user-agent")??"").slice(0,512),ip:request.headers.get("cf-connecting-ip")??null}});
   const headers=new Headers({"cache-control":"private, no-store","x-content-type-options":"nosniff"});
   for(const name of ["content-type","content-security-policy","referrer-policy"]){const value=response.headers.get(name);if(value)headers.set(name,value)}
   const cookie=response.headers.get("set-cookie");
