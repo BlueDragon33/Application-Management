@@ -306,7 +306,13 @@ const worker = {
 
       if (!readback) {
         const identity = await productionIdentity(request, env);
-        if (!identity) return productionUnauthorized(request);
+        // Only Relax's narrowly allowlisted user route may proceed without AM login.
+        // Primary account is the first configured owner, matching AM bootstrap policy.
+        const relaxPrimaryEmail=env.CONTROL_OWNER_EMAILS?.split(",")[0]?.trim().toLowerCase();
+        if (!identity) {
+          if(isRelaxRuntimePath(url.pathname))return forwardRelaxRuntime(request,{identity:null,service:env.RELAX_RUNTIME_GATEWAY,primaryEmail:relaxPrimaryEmail});
+          return productionUnauthorized(request);
+        }
         if (url.pathname === "/__sso/authorize") return authorizeBlueprintSso(request, env, identity);
         if (url.pathname === "/__sso/v2/authorize") return authorizeManagedSso(request, env, identity);
         if (url.pathname === productionAccountPath() || url.pathname.startsWith(`${productionAccountPath()}/`)) {
@@ -314,7 +320,7 @@ const worker = {
         }
         const stepUpResponse = await productionStepUpGate(request, env, identity);
         if (stepUpResponse) return stepUpResponse;
-        if(isRelaxRuntimePath(url.pathname))return forwardRelaxRuntime(request,{identity,service:env.RELAX_RUNTIME_GATEWAY});
+        if(isRelaxRuntimePath(url.pathname))return forwardRelaxRuntime(request,{identity,service:env.RELAX_RUNTIME_GATEWAY,primaryEmail:relaxPrimaryEmail});
         request = withProductionIdentity(request, identity);
       }
     }

@@ -57,3 +57,14 @@ test("production Worker invokes Relax after verified identity, before static rou
  assert.match(source,/isRelaxRuntimePath\(url.pathname\)&&!isProduction/);
  assert(readFileSync(new URL("../app/tools/vietnam-music/page.tsx",import.meta.url),"utf8").includes("requireChatGPTUser"));
 });
+
+test("anonymous Relax path delegates only to the independent user gateway and never forwards identity claims",async()=>{
+ const primaryEmail="primary@example.org";
+ let calls=0;
+ const service={request(input){calls++;assert.equal(input.user,null);assert.equal(input.managementSession,undefined);assert.equal(input.primaryEmail,primaryEmail);assert.equal(input.sessionCookie,"x".repeat(43));return new Response(null,{status:403})}};
+ const headers={cookie:"__Host-rx_session="+"x".repeat(43),"oai-authenticated-user-email":"forged@example.org","x-device-id":"forged"};
+ assert.equal((await forwardRelaxRuntime(new Request("https://am.example/api/apps/relax/runtime/library",{headers}),{identity:null,service,primaryEmail})).status,403);
+ assert.equal((await forwardRelaxRuntime(new Request("https://am.example/api/apps/relax/snapshot",{headers}),{identity:null,service,primaryEmail})).status,404);
+ assert.equal((await forwardRelaxRuntime(new Request("https://am.example/api/apps/relax/runtime/library",{headers}),{identity:null,service,primaryEmail:undefined})).status,401);
+ assert.equal(calls,1);
+});
