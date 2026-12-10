@@ -68,3 +68,18 @@ test("anonymous Relax path delegates only to the independent user gateway and ne
  assert.equal((await forwardRelaxRuntime(new Request("https://am.example/api/apps/relax/runtime/library",{headers}),{identity:null,service,primaryEmail:undefined})).status,401);
  assert.equal(calls,1);
 });
+
+test("Relax account-only open forwards observation, allows session cookie and rejects device challenge",async()=>{
+ const identity={email:"account@example.org",sessionHash:"a".repeat(43)};
+ let calls=0;
+ const service={request(input){calls++;assert.equal(input.path,"/open");assert.equal(input.metadata.ua,"iPhone");assert.equal(input.metadata.ip,"192.0.2.1");assert.equal(input.user.email,identity.email);return new Response(null,{status:303,headers:{location:"/app","set-cookie":"__Host-rx_session="+"x".repeat(43)+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=2592000"}})}};
+ const r=await forwardRelaxRuntime(new Request("https://am.example/relax/open",{method:"POST",headers:{origin:"https://am.example","user-agent":"iPhone","cf-connecting-ip":"192.0.2.1","x-forwarded-for":"203.0.113.1"},body:""}),{identity,service,primaryEmail:identity.email});
+ assert.equal(r.status,303);assert.equal(r.headers.get("location"),"/relax/app");assert.match(r.headers.get("set-cookie"),/Max-Age=2592000/);
+ assert.equal((await forwardRelaxRuntime(new Request("https://am.example/api/apps/relax/runtime/challenge",{method:"POST",headers:{origin:"https://am.example","content-type":"application/json"},body:"{}"}),{identity,service})).status,404);assert.equal(calls,1);
+});
+test("Relax admin uses account role, not signed device credential",()=>{
+ const route=readFileSync(new URL("../app/api/apps/relax/snapshot/route.ts",import.meta.url),"utf8");
+ const auth=readFileSync(new URL("../worker/production-auth.ts",import.meta.url),"utf8");
+ const client=readFileSync(new URL("../app/admin-device-client.ts",import.meta.url),"utf8").split("async function relaxAccountApi")[1];
+ assert.match(route,/getChatGPTUser\(\)/);assert.match(route,/isOwnerEmail\(actor.email\)/);assert.doesNotMatch(route,/verifyControlProof/);assert.match(route,/accountVerified:true/);assert.doesNotMatch(client,/approvedSession\(/);assert.match(auth,/pathname==="\/api\/apps\/relax\/snapshot"&&text\(payload.action\)==="command"/);
+});

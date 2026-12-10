@@ -608,14 +608,11 @@ export const roleLabels: Record<ControlRole, string> = {
 
 
 /** Relax uses its own private service binding; never the Bơi Ếch bridge. */
-export async function readRelaxSnapshot(){
- const {credential,access}=await approvedSession();
- if(access.status!=="approved"||!access.owner)throw new AdminApiError("Cần Owner và thiết bị quản trị đã cấp quyền.",{device:access});
- return await secureApi("/api/apps/relax/snapshot",credential,access,{action:"snapshot"}) as unknown;
+async function relaxAccountApi(payload:Record<string,unknown>){
+ const response=await fetch("/api/apps/relax/snapshot",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+ const data=await response.json().catch(()=>({error:"Phản hồi Relax không hợp lệ."}));
+ if(!response.ok)throw Error(data.code==="STEP_UP_REQUIRED"?"Xác minh tài khoản tại /__account bằng Authenticator, sau đó làm mới và thực hiện lại.":data.error??"Chưa kết nối Relax.");
+ return data as unknown;
 }
-
-export async function changeRelaxRegistry(command:{action:string;target:string;expectedRevision?:number;expiresAt?:number}){
- const {credential,access}=await approvedSession();
- if(access.status!=="approved"||!access.owner)throw new AdminApiError("Cần Owner và thiết bị quản trị đã cấp quyền.",{device:access});
- return await secureApi("/api/apps/relax/snapshot",credential,access,{action:"command",command}) as unknown;
-}
+export async function readRelaxSnapshot(){return relaxAccountApi({action:"snapshot"});}
+export async function changeRelaxRegistry(command:{action:string;target:string;expectedRevision?:number;expiresAt?:number}){return relaxAccountApi({action:"command",command});}
