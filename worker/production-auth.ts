@@ -22,7 +22,10 @@ const LOGIN_PATH = "/__login";
 const LOGOUT_PATH = "/__logout";
 const ACCOUNT_PATH = "/__account";
 const SESSION_COOKIE = "__Host-am_prod_session";
-const SESSION_TTL_SECONDS = 12 * 60 * 60;
+const SESSION_TTL_SECONDS = 12 * 60 * 60; // password recovery only
+const GOOGLE_SESSION_IDLE_SECONDS = 30 * 24 * 60 * 60;
+const GOOGLE_SESSION_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
+const GOOGLE_SESSION_RENEW_INTERVAL_SECONDS = 60 * 60;
 // Cloudflare Workers production rejects PBKDF2 iteration counts above 100,000.
 // Keep the deployed runtime ceiling pinned here and guarded by CI.
 const PASSWORD_ITERATIONS = 100_000;
@@ -364,7 +367,8 @@ async function createSession(env: ProductionAuthEnv, email: string, authMethod: 
   await env.DB.prepare("DELETE FROM control_sessions WHERE expires_at<=?1").bind(now).run();
   const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const sessionHash = await sha256(token);
-  const expiresAt = now + SESSION_TTL_SECONDS;
+  const ttl = authMethod === "google" ? GOOGLE_SESSION_IDLE_SECONDS : SESSION_TTL_SECONDS;
+  const expiresAt = now + ttl;
   await env.DB.prepare(
     "INSERT INTO control_sessions (session_id_hash,email,expires_at,created_at,last_seen_at,auth_method,step_up_at) VALUES (?1,?2,?3,?4,?4,?5,NULL)",
   ).bind(sessionHash, email, expiresAt, now, authMethod).run();
@@ -372,7 +376,7 @@ async function createSession(env: ProductionAuthEnv, email: string, authMethod: 
   return {
     token,
     sessionHash,
-    cookie: `${SESSION_COOKIE}=${token}; Max-Age=${SESSION_TTL_SECONDS}; Path=/; HttpOnly; Secure; SameSite=${sameSite}`,
+    cookie: `${SESSION_COOKIE}=${token}; Max-Age=${ttl}; Path=/; HttpOnly; Secure; SameSite=${sameSite}`,
   };
 }
 
@@ -580,10 +584,11 @@ export async function productionIdentity(request: Request, env: ProductionAuthEn
   const sessionHash = await sha256(token);
   const now = Math.floor(Date.now() / 1000);
   const row = await env.DB.prepare(
-    "SELECT s.email,s.expires_at,s.last_seen_at,s.auth_method,s.step_up_at,a.display_name,a.must_change_password,a.status FROM control_sessions s JOIN control_accounts a ON a.email=s.email WHERE s.session_id_hash=?1 LIMIT 1",
+    "SELECT s.email,s.expires_at,s.created_at,s.last_seen_at,s.auth_method,s.step_up_at,a.display_name,a.must_change_password,a.status FROM control_sessions s JOIN control_accounts a ON a.email=s.email WHERE s.session_id_hash=?1 LIMIT 1",
   ).bind(sessionHash).first<{
     email: string;
     expires_at: number;
+    created_at: number;
     last_seen_at: number;
     auth_method: string;
     step_up_at: number | null;
@@ -591,7 +596,8 @@ export async function productionIdentity(request: Request, env: ProductionAuthEn
     must_change_password: number;
     status: string;
   }>();
-  if (!row || row.status !== "active" || row.expires_at <= now) {
+  if (!row || row.status !== "active" || row.expires_at <= now
+      || (row.auth_method === "google" && row.created_at + GOOGLE_SESSION_MAX_AGE_SECONDS <= now)) {
     if (row) await env.DB.prepare("DELETE FROM control_sessions WHERE session_id_hash=?1").bind(sessionHash).run();
     return null;
   }
@@ -717,6 +723,32 @@ async function requireAccountStepUp(env: ProductionAuthEnv, identity: Production
   return !state.enabled || stepUpFresh(identity);
 }
 
+// Only a previously authenticated, same-origin explicit activity request can renew.
+ // No refresh token, new session row, role change, or step-up extension.
+async function renewProductionGoogleSession(request: Request, env: ProductionAuthEnv, identity: ProductionIdentity) {
+  const headers = new Headers(secureHeaders("application/json; charset=utf-8"));
+  if (request.headers.get("origin") !== new URL(request.url).origin
+      || request.headers.get("sec-fetch-site") === "cross-site"
+      || request.headers.get("x-am-session-activity") !== "1") {
+    return Response.json({ ok: false }, { status: 403, headers });
+  }
+  if (identity.authMethod !== "google") return new Response(null, { status: 204, headers });
+  const token = cookieValue(request.headers, SESSION_COOKIE);
+  if (!token || await sha256(token) !== identity.sessionHash) return Response.json({ ok: false }, { status: 401, headers });
+
+  const now = Math.floor(Date.now() / 1000);
+  // Only new 30-day sessions qualify. Legacy 12-hour and short-lived contract
+  // probe sessions must never be silently promoted. A single conditional
+  // UPDATE keeps expiry, account status and revocation checks at the write.
+  const row = await env.DB.prepare(
+    "UPDATE control_sessions SET expires_at=MIN(created_at+?3,?2+?4) WHERE session_id_hash=?1 AND auth_method='google' AND expires_at>?2 AND created_at<=?2 AND created_at+?3>?2 AND expires_at-created_at>=?4 AND MIN(created_at+?3,?2+?4)-expires_at>=?5 AND EXISTS (SELECT 1 FROM control_accounts a WHERE a.email=control_sessions.email AND a.status='active') RETURNING expires_at",
+  ).bind(identity.sessionHash, now, GOOGLE_SESSION_MAX_AGE_SECONDS, GOOGLE_SESSION_IDLE_SECONDS, GOOGLE_SESSION_RENEW_INTERVAL_SECONDS).first<{ expires_at: number }>();
+  if (row) {
+    headers.set("set-cookie", `${SESSION_COOKIE}=${token}; Max-Age=${row.expires_at - now}; Path=/; HttpOnly; Secure; SameSite=Lax`);
+  }
+  return new Response(null, { status: 204, headers });
+}
+
 export async function handleProductionAccount(request: Request, env: ProductionAuthEnv, identity: ProductionIdentity) {
   const url = new URL(request.url);
   if (request.method === "GET" && url.pathname === ACCOUNT_PATH) {
@@ -724,6 +756,10 @@ export async function handleProductionAccount(request: Request, env: ProductionA
     return responseHtml(accountPage(identity, await accountPageData(env, identity)));
   }
   if (request.method !== "POST" || !sameOriginPost(request)) return new Response("Method Not Allowed", { status: 405, headers: secureHeaders("text/plain; charset=utf-8") });
+
+  if (url.pathname === `${ACCOUNT_PATH}/session-renew`) {
+    return renewProductionGoogleSession(request, env, identity);
+  }
 
   const form = await request.formData();
 
@@ -1017,6 +1053,8 @@ export function productionAccountPath() {
 export const PRODUCTION_AUTH_GUARDRAILS = {
   sessionCookie: SESSION_COOKIE,
   sessionTtlSeconds: SESSION_TTL_SECONDS,
+  googleSessionIdleSeconds: GOOGLE_SESSION_IDLE_SECONDS,
+  googleSessionMaxAgeSeconds: GOOGLE_SESSION_MAX_AGE_SECONDS,
   passwordKdf: "PBKDF2-SHA-256",
   passwordIterations: PASSWORD_ITERATIONS,
   lockAfterFailures: MAX_FAILED_ATTEMPTS,

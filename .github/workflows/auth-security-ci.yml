@@ -7,6 +7,9 @@ on:
       - "worker/google-oauth.ts"
       - "worker/totp.ts"
       - "worker/production-auth.ts"
+      - "app/session-activity.tsx"
+      - "app/layout.tsx"
+      - "tests/production-session-renewal.test.mjs"
       - "worker/index.ts"
       - "public/authenticator-qr.js"
       - "public/vendor/qrcode.min.js"
@@ -42,4 +45,4 @@ jobs:
       - name: TypeScript
         run: npm run typecheck
       - name: Authentication regression tests
-        run: node --test tests/google-production-auth.test.mjs tests/totp-step-up-auth.test.mjs tests/authenticator-qr-ui.test.mjs tests/cloudflare-production-boundary.test.mjs tests/production-deploy-trigger.test.mjs tests/production-owner-control-session.test.mjs tests/security-contract.test.mjs
+        run: node --test tests/production-session-renewal.test.mjs tests/google-production-auth.test.mjs tests/totp-step-up-auth.test.mjs tests/authenticator-qr-ui.test.mjs tests/cloudflare-production-boundary.test.mjs tests/production-deploy-trigger.test.mjs tests/production-owner-control-session.test.mjs tests/security-contract.test.mjs
