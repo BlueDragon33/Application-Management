@@ -102,7 +102,7 @@ createRoot(document.getElementById("root")).render(createElement(Fixture));`);
         ...(body.length?{body:Buffer.concat(body)}:{})}),env,ctx);
       if(req.url==="/__account/session-renew"){
         renewCount++;
-        if(loseResponse){loseResponse=false;res.destroy();return;}
+        if(loseResponse){loseResponse=false;res.writeHead(503,{"cache-control":"no-store"});res.end("Fixture response unavailable");return;}
       }
       const headers=Object.fromEntries(response.headers);
       const cookies=response.headers.getSetCookie();
@@ -135,16 +135,27 @@ createRoot(document.getElementById("root")).render(createElement(Fixture));`);
   pass("trusted input renews same session, untrusted event does not, MFA unchanged");
   now=start+2*day;
   await reload(page);
-  loseResponse=true;
-  const failed=page.waitForEvent("requestfailed",r=>r.url()===origin+"/__account/session-renew");
+  const oldCookie=await cookie();
+  const endpoint=origin+"/__account/session-renew";
+  await page.route(endpoint,route=>route.abort("internetdisconnected"),{times:1});
+  const failed=page.waitForEvent("requestfailed",r=>r.url()===endpoint);
   await page.locator("#activity").click();await failed;
+  assert.equal(current().expires_at,start+31*day);
+  assert.equal(new URL(page.url()).pathname,"/");
+  assert.equal((await cookie()).expires,oldCookie.expires);
+  pass("actual browser network failure before renewal preserves current session");
+  await reload(page);
+  loseResponse=true;
+  const unavailable=page.waitForResponse(r=>r.url()===endpoint && r.request().method()==="POST");
+  await page.locator("#activity").click();assert.equal((await unavailable).status(),503);
   assert.equal(current().expires_at,start+32*day);
   assert.equal(new URL(page.url()).pathname,"/");
+  assert.equal((await cookie()).expires,oldCookie.expires);
   await reload(page);
   await clickRenew(page);
   assert.equal(current().expires_at,start+32*day);
   assert.equal((await cookie()).value,initialCookie.value);
-  pass("lost renewal response leaves page authenticated; retry recovers cookie without new row");
+  pass("post-commit 503 withholds cookie; retry recovers cookie without new row");
   await context.close();context=await openContext();page=context.pages()[0]??await context.newPage();
   assert.equal((await page.goto(origin+"/")).status(),200);await ready(page);
   assert.equal((await cookie()).value,initialCookie.value);
