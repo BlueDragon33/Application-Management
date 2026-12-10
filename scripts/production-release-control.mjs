@@ -9,7 +9,7 @@ const clientVariables = ["BOI_ECH_BASE_URL", "HEALTH_CARE_BASE_URL", "RU_LIFE_BA
 
 export function preservedProductionEnvironment(settings) {
   if (settings?.success !== true || !Array.isArray(settings.result?.bindings)) throw new Error("LIVE_VARIABLES_UNAVAILABLE");
-  const allowed = new Set([...clientVariables, "CONTROL_OWNER_EMAILS", "CONTROL_PLANE_NETWORK_MODE", "APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL", "APPLICATION_MANAGEMENT_ACCESS_MODE", "APPLICATION_MANAGEMENT_BUILD_REVISION"]);
+  const allowed = new Set([...clientVariables, "CONTROL_OWNER_EMAILS", "CONTROL_PLANE_NETWORK_MODE", "APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL", "APPLICATION_MANAGEMENT_ACCESS_MODE", "APPLICATION_MANAGEMENT_BUILD_REVISION", "RELAX_GOOGLE_GUEST_ENABLED"]);
   const vars = {};
   for (const binding of settings.result.bindings) {
     if (binding.type !== "plain_text") {
@@ -19,6 +19,9 @@ export function preservedProductionEnvironment(settings) {
     if (!allowed.has(binding.name) || Object.hasOwn(vars, binding.name) || typeof binding.text !== "string" || /[\x00-\x1f\x7f]/.test(binding.text)) throw new Error("LIVE_VARIABLE_SCOPE_INVALID");
     vars[binding.name] = binding.text;
   }
+  // Validate this live flag without inheriting it: the protected release's explicit environment value controls opt-in.
+  if (Object.hasOwn(vars, "RELAX_GOOGLE_GUEST_ENABLED")
+    && !["true", "false"].includes(vars.RELAX_GOOGLE_GUEST_ENABLED)) throw new Error("LIVE_VARIABLE_SCOPE_INVALID");
   if (vars.CONTROL_PLANE_NETWORK_MODE !== "production" || vars.APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL !== "cloudflare-production"
     || !["managed", "standalone"].includes(vars.APPLICATION_MANAGEMENT_ACCESS_MODE)
     || !vars.CONTROL_OWNER_EMAILS?.split(",").every(value => /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(value.trim()))) throw new Error("LIVE_PRODUCTION_POLICY_INVALID");

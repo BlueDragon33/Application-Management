@@ -130,3 +130,16 @@ test("the account summary smoke independently enforces a verified aggregate-only
     assert.throws(() => requireBoiAccountSummaryReadback({ ...accountSummary, ...invalid }), /CENTRAL_BOI_ACCOUNT_SUMMARY_INVALID/);
   }
 });
+
+test("live Relax Google flag is validated but cannot override the requested release opt-in", async () => {
+  const { preservedProductionEnvironment } = await gate();
+  const required = { CONTROL_OWNER_EMAILS: "owner@example.test", CONTROL_PLANE_NETWORK_MODE: "production", APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL: "cloudflare-production", APPLICATION_MANAGEMENT_ACCESS_MODE: "managed", BOI_ECH_BASE_URL: "https://boi-ech.boiech-ai.workers.dev" };
+  const make = (...rest) => ({ success: true, result: { bindings: [...Object.entries(required).map(([name, text]) => ({ name, text, type: "plain_text" })), ...rest] } });
+  const flag = (text, type = "plain_text") => ({ name: "RELAX_GOOGLE_GUEST_ENABLED", text, type });
+  const old = preservedProductionEnvironment(make());
+  assert.deepEqual(preservedProductionEnvironment(make(flag("false"))), old);
+  assert.deepEqual(preservedProductionEnvironment(make(flag("true"))), old);
+  assert.throws(() => preservedProductionEnvironment(make(flag("on"))));
+  assert.throws(() => preservedProductionEnvironment(make(flag("false"), flag("true"))));
+  assert.throws(() => preservedProductionEnvironment(make(flag("false", "secret_text"))));
+});
