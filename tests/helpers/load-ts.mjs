@@ -11,7 +11,7 @@ export function loadTs(entry, overrides = {}, globals = {}) {
     const loaded = { exports: {} }; cache.set(file, loaded);
     const output = ts.transpileModule(fs.readFileSync(file, "utf8"), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
-      fileName: file,
+      fileName: file.endsWith(".mjs") ? file.slice(0, -4) + ".ts" : file,
     }).outputText;
     const require = name => {
       if (Object.hasOwn(overrides, name)) return overrides[name];

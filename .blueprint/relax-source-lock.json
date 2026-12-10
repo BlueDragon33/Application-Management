@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "sourceRepository": "BlueDragon33/Relax",
+  "sourceRevision": "9a83dc378d0ea2085fd31f69ac5cdcabb85aa7dd",
+  "files": {
+    "app/tools/vietnam-music/device-media.ts": "d8a927019577c7db8e6724d0d828372f776855bf",
+    "app/tools/vietnam-music/entertainment-model.ts": "447eabcc1c4a0ae7a9ced7727efe7c4fea3d5faf",
+    "app/tools/vietnam-music/entertainment.css": "c968078db20100f16aaa27b26051057fc9ebd54d",
+    "app/tools/vietnam-music/entertainment.tsx": "fc1bdd536d725345305339dab99bf4ede34eb402",
+    "app/tools/vietnam-music/icons.tsx": "569510f2584b1fba93a5c8c2382cb7011c9704c6",
+    "app/tools/vietnam-music/labels.ts": "0aa4d84bc3711a5d876302f27b868d6fad1651a9",
+    "app/tools/vietnam-music/library-model.ts": "6018c04e67c1227e898caf280d2c813c56eab91b",
+    "app/tools/vietnam-music/presentation-model.ts": "3a42d78f60864920bb59af2101d5fad70aa8774f",
+    "app/tools/vietnam-music/presentation.css": "ce7b0ffb2c4af2b099ddf0ae0109f900017be697",
+    "app/tools/vietnam-music/presentation.tsx": "f5f3712b4f8b6673cb0177b2a752125e7e958844",
+    "app/tools/vietnam-music/use-youtube-player.ts": "b7033186d08ff06884d3266f9f8a3e873ace6afd",
+    "public/tools/vietnam-music/landscape.webp": "89bb7e7fb298ca727d0cb14dac2cc1ff1261e3be"
+  }
+}

@@ -606,3 +606,13 @@ export const roleLabels: Record<ControlRole, string> = {
   owner: "Chủ hệ thống",
 };
 
+
+/** Relax uses its own private service binding; never the Bơi Ếch bridge. */
+async function relaxAccountApi(payload:Record<string,unknown>){
+ const response=await fetch("/api/apps/relax/snapshot",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+ const data=await response.json().catch(()=>({error:"Phản hồi Relax không hợp lệ."}));
+ if(!response.ok){const detail=data&&typeof data==="object"?data as Record<string,unknown>:{};throw Error(detail.code==="STEP_UP_REQUIRED"?"Xác minh tài khoản tại /__account bằng Authenticator, sau đó làm mới và thực hiện lại.":typeof detail.error==="string"?detail.error:"Chưa kết nối Relax.");}
+ return data as unknown;
+}
+export async function readRelaxSnapshot(){return relaxAccountApi({action:"snapshot"});}
+export async function changeRelaxRegistry(command:{action:string;target:string;expectedRevision?:number;expiresAt?:number}){return relaxAccountApi({action:"command",command});}

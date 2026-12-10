@@ -112,6 +112,7 @@ function standaloneCenter(user: { displayName: string; email: string }): CenterB
   };
 }
 const systemTools: readonly SystemTool[] = [
+  { id: "tool-vietnam-music", name: "Giải trí (bản cũ)", href: "/tools/vietnam-music", category: "Tool", note: "Tuyến đã phát hành được giữ để quay lui; dữ liệu cũ không di chuyển tự động." },
   { ...russianTimeTrainerTool, note: russianTimeTrainerTool.description },
   {
     id: "tool-russian-daily",
@@ -268,6 +269,7 @@ function webActionLabel(summary: OperationsSummary | undefined, hasWeb: boolean,
 
 function webAccessAvailable(app: ApplicationConfig, summary: OperationsSummary | undefined, localRuntime: boolean) {
   if (summary?.webAccessPolicy === "deny") return false;
+  if (app.id === "relax") return true;
   return Boolean(app.desktopLaunchUrl || summary?.webHref || app.publicUrl || (localRuntime && app.localUrl));
 }
 
@@ -786,6 +788,7 @@ export default function ManagementDashboardV2({ user, authMode, defaultApprovalG
       setNotice("Contract ứng dụng không cho Application Management mở learning runtime trực tiếp.");
       return;
     }
+    if(app?.id==="relax"){window.location.assign("/relax");setWebMenu(false);return;}
     // PC Manager is an offline WebView2/Tauri application, not an HTTP website.
     // Never proxy native Windows commands through localhost or promote its
     // desktop-launch capability into remote-management permission.
@@ -1580,7 +1583,7 @@ function ApplicationsView({ apps, tools, summaryMap, devices, webBusy, launchWeb
         category: categoryOverrides[app.id] || app.category,
         description: app.scope,
         kind: "app" as const,
-        href: canOpen ? summary?.webHref ?? app.publicUrl ?? (localRuntime ? app.localUrl : undefined) : undefined,
+        href: canOpen ? (app.id==="relax"?"/relax":summary?.webHref ?? app.publicUrl ?? (localRuntime ? app.localUrl : undefined)) : undefined,
         manageHref: app.href,
         connection: offline ? "pending" : connectionFor(app, summary),
         statusLabel: offline ? "Chưa xác minh" : connectionLabel(connectionFor(app, summary), summary),

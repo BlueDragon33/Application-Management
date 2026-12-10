@@ -4,7 +4,7 @@
 
 ## Constitution 1.3 · Operational Sovereignty
 
-Repository authority: `blueprint-os:universal-century-grade@1.3.0`.
+Repository authority: `blueprint-os:universal-century-grade@1.5.0`. The 1.3 operational-sovereignty safeguards remain in force; 1.5 adoption does not confer Production release authority.
 
 Machine-readable dependency budget:
 

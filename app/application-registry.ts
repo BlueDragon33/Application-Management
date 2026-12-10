@@ -1,5 +1,5 @@
 export type ApplicationStatus = "online" | "warning" | "planned";
-export type ApplicationCategory = "Học tập" | "Y tế" | "Nga" | "Học thuật" | "Gia đình" | "Kế toán" | "Kỹ thuật";
+export type ApplicationCategory = "Học tập" | "Y tế" | "Nga" | "Học thuật" | "Gia đình" | "Kế toán" | "Kỹ thuật" | "Giải trí";
 export type AdminContractState = "connected" | "migrating" | "pending";
 export type DeviceClass = "desktop" | "tablet" | "phone";
 export type SubClientState = "independent" | "module" | "workflow" | "planned";
@@ -81,6 +81,14 @@ const baumanChildren: readonly SubClientConfig[] = [
 ]
 
 export const applicationRegistry: readonly ApplicationConfig[] = [
+  {
+    id: "relax", name: "Relax · Giải trí", shortName: "Relax", href: "/apps/relax", initials: "RX", category: "Giải trí", tier: "client", status: "planned", contractState: "pending", repository: "BlueDragon33/Relax",
+    scope: "Client giải trí độc lập: phim, ca nhạc, học tập và thư viện cá nhân. Relax sở hữu dữ liệu và registry riêng.",
+    contractNote: "Ứng viên dùng phiên App-Management tại /relax, không OTP riêng. Chưa nghiệm thu binding hoặc phát hành.",
+    devicePolicy: "RX- riêng; quản trị tài khoản, thiết bị và phiên qua private RPC, chỉ được cấp quyền sau phê duyệt.", deviceExperiences: standardDeviceExperiences,
+    capabilities: ["Tổng quan", "Tài khoản", "Thiết bị và phiên", "Nhật ký"],
+    guardrails: ["Không đưa nội dung video, ghi chú, thư viện riêng hoặc lịch sử xem về Trung tâm", "Không dùng bridge Bơi ếch", "Không quảng bá đã phát hành khi chưa có URL được xác minh"],
+  },
   {
     id: "software-blueprint-hub", name: "Software Blueprint Hub", shortName: "Blueprint OS", href: "/apps/software-blueprint-hub", publicUrl: "https://software-blueprint-hub.vercel.app/", previewUrl: "https://software-blueprint-hub-git-main-dinhnam3391-4708.vercel.app/", ssoStartUrl: "https://software-blueprint-hub-git-main-dinhnam3391-4708.vercel.app/api/sso/start",
     contractSource: "repository",
