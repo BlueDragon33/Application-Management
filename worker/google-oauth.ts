@@ -5,6 +5,9 @@ const GOOGLE_START_PATH = "/__auth/google";
 const GOOGLE_CALLBACK_PATH = "/__auth/google/callback";
 const STATE_COOKIE = "__Host-am_google_state";
 const NONCE_COOKIE = "__Host-am_google_nonce";
+const RX_STATE_COOKIE = "__Host-rx_google_state";
+const RX_NONCE_COOKIE = "__Host-rx_google_nonce";
+type GoogleOAuthPurpose = "am" | "relax";
 const FLOW_TTL_SECONDS = 10 * 60;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -263,21 +266,22 @@ export function googleOAuthCallbackPath() {
   return GOOGLE_CALLBACK_PATH;
 }
 
-export function clearGoogleOAuthCookies() {
-  return [clearedCookie(STATE_COOKIE), clearedCookie(NONCE_COOKIE)];
+export function clearGoogleOAuthCookies(purpose: GoogleOAuthPurpose = "am") {
+  return purpose === "relax" ? [clearedCookie(RX_STATE_COOKIE), clearedCookie(RX_NONCE_COOKIE)] : [clearedCookie(STATE_COOKIE), clearedCookie(NONCE_COOKIE)];
 }
 
-export function handleGoogleOAuthStart(request: Request, env: GoogleOAuthEnv) {
+export function handleGoogleOAuthStart(request: Request, env: GoogleOAuthEnv, purpose: GoogleOAuthPurpose = "am") {
   if (request.method !== "GET") return oauthError("Method Not Allowed", 405);
   if (!googleOAuthConfigured(env)) return oauthError("Google authentication is not configured.", 503);
 
-  const state = randomToken();
+  const state = (purpose === "relax" ? "rx." : "") + randomToken();
   const nonce = randomToken();
   const authorization = new URL(GOOGLE_AUTHORIZATION_ENDPOINT);
   authorization.searchParams.set("client_id", text(env.GOOGLE_OAUTH_CLIENT_ID));
   authorization.searchParams.set("redirect_uri", redirectUri(request, env));
   authorization.searchParams.set("response_type", "code");
   authorization.searchParams.set("scope", "openid email profile");
+  if (purpose === "relax") authorization.searchParams.set("scope", "openid email");
   authorization.searchParams.set("state", state);
   authorization.searchParams.set("nonce", nonce);
   authorization.searchParams.set("prompt", "select_account");
@@ -287,14 +291,15 @@ export function handleGoogleOAuthStart(request: Request, env: GoogleOAuthEnv) {
     "cache-control": "no-store, private",
     "referrer-policy": "no-referrer",
   });
-  headers.append("set-cookie", temporaryCookie(STATE_COOKIE, state));
-  headers.append("set-cookie", temporaryCookie(NONCE_COOKIE, nonce));
+  headers.append("set-cookie", temporaryCookie(purpose === "relax" ? RX_STATE_COOKIE : STATE_COOKIE, state));
+  headers.append("set-cookie", temporaryCookie(purpose === "relax" ? RX_NONCE_COOKIE : NONCE_COOKIE, nonce));
   return new Response(null, { status: 303, headers });
 }
 
 export async function resolveGoogleOAuthCallback(
   request: Request,
   env: GoogleOAuthEnv,
+  purpose: GoogleOAuthPurpose = "am",
 ): Promise<GoogleOAuthProfile> {
   if (request.method !== "GET") throw new Error("google_callback_method");
   if (!googleOAuthConfigured(env)) throw new Error("google_oauth_not_configured");
@@ -304,8 +309,9 @@ export async function resolveGoogleOAuthCallback(
 
   const code = text(url.searchParams.get("code"));
   const state = text(url.searchParams.get("state"));
-  const expectedState = cookieValue(request.headers, STATE_COOKIE);
-  const expectedNonce = cookieValue(request.headers, NONCE_COOKIE);
+  if (state.startsWith("rx.") !== (purpose === "relax")) throw new Error("google_oauth_purpose");
+  const expectedState = cookieValue(request.headers, purpose === "relax" ? RX_STATE_COOKIE : STATE_COOKIE);
+  const expectedNonce = cookieValue(request.headers, purpose === "relax" ? RX_NONCE_COOKIE : NONCE_COOKIE);
   if (!code || !state || !expectedState || !expectedNonce) throw new Error("google_oauth_callback_missing");
   if (!(await secureEqual(state, expectedState))) throw new Error("google_oauth_state");
 

@@ -1,6 +1,8 @@
 /** Cloudflare Worker entry point for Application Management. */
 import handler from "vinext/server/app-router-entry";
 import {forwardRelaxRuntime,isRelaxRuntimePath} from "./relax-runtime.mjs";
+import {finishRelaxGoogle, guestGoogleStartPath, isRelaxGoogleCallback, relaxGuestEntry, startRelaxGoogle} from "./relax-guest-google";
+import type {GoogleOAuthProfile} from "./google-oauth";
 import {
   handlePreviewLogin,
   handlePreviewLogout,
@@ -34,7 +36,8 @@ import {
 
 interface Env {
   ASSETS: Fetcher;
-  RELAX_RUNTIME_GATEWAY?: {request(input:unknown):Promise<Response>};
+  RELAX_GOOGLE_GUEST_ENABLED?: string;
+  RELAX_RUNTIME_GATEWAY?: {request(input:unknown):Promise<Response>;googleLogin?(input:{profile:GoogleOAuthProfile;reservedEmails:string[];metadata:{ua:string;ip:string|null}}):Promise<Response>};
   DB: D1Database;
   BOI_ECH_BASE_URL?: string;
   CONTROL_SERVICE_SECRET?: string;
@@ -296,7 +299,8 @@ const worker = {
       if (url.pathname === "/__sso/token") return exchangeBlueprintSso(request, env);
       if (url.pathname === "/__sso/v2/token") return exchangeManagedSso(request, env);
       if (url.pathname === productionGoogleStartPath()) return handleProductionGoogleStart(request, env);
-      if (url.pathname === productionGoogleCallbackPath()) return handleProductionGoogleCallback(request, env);
+      if (url.pathname === guestGoogleStartPath) return startRelaxGoogle(request, env);
+      if (url.pathname === productionGoogleCallbackPath()) return isRelaxGoogleCallback(request) ? finishRelaxGoogle(request, env) : handleProductionGoogleCallback(request, env);
       if (url.pathname === productionLoginPath()) return handleProductionLogin(request, env);
       if (url.pathname === productionLogoutPath()) return handleProductionLogout(request, env);
 
@@ -310,6 +314,15 @@ const worker = {
         // Primary account is the first configured owner, matching AM bootstrap policy.
         const relaxPrimaryEmail=env.CONTROL_OWNER_EMAILS?.split(",")[0]?.trim().toLowerCase();
         if (!identity) {
+          const guestEntry=relaxGuestEntry(request,env);
+          if(guestEntry){
+            // Preserve a live Relax cookie, but let expired/revoked guests sign in again.
+            if(url.searchParams.get("status")===null&&/(?:^|;\s*)__Host-rx_session=/.test(request.headers.get("cookie")??"")){
+              const existing=await forwardRelaxRuntime(request,{identity:null,service:env.RELAX_RUNTIME_GATEWAY,primaryEmail:relaxPrimaryEmail});
+              if(existing.status===303&&existing.headers.get("location")==="/relax/app")return existing;
+            }
+            return guestEntry;
+          }
           if(isRelaxRuntimePath(url.pathname))return forwardRelaxRuntime(request,{identity:null,service:env.RELAX_RUNTIME_GATEWAY,primaryEmail:relaxPrimaryEmail});
           return productionUnauthorized(request);
         }

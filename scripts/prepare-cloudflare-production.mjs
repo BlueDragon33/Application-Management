@@ -129,7 +129,13 @@ if (source.includes(".chatgpt.site")) throw new Error("Generated production conf
 // Explicit opt-in; disabled by default. Existing production routes/DB unchanged.
 const relaxEnabled=text("RELAX_PRODUCTION_ENABLED");
 if(relaxEnabled&&!["true","false"].includes(relaxEnabled))throw Error("RELAX_PRODUCTION_ENABLED must be true, false or unset.");
+const relaxGoogleEnabled=text("RELAX_GOOGLE_GUEST_ENABLED");
+if(relaxGoogleEnabled&&!["true","false"].includes(relaxGoogleEnabled))throw Error("RELAX_GOOGLE_GUEST_ENABLED must be true, false or unset.");
+if(relaxGoogleEnabled==="true"&&relaxEnabled!=="true")throw Error("Relax guest Google requires the private Relax binding.");
 if(relaxEnabled==="true"){
+ const varsMarker='  "vars": {';
+ if(source.split(varsMarker).length!==2)throw Error("Unexpected production vars marker.");
+ source=source.replace(varsMarker,varsMarker+"\n    \"RELAX_GOOGLE_GUEST_ENABLED\": "+JSON.stringify(relaxGoogleEnabled||"false")+",");
  const marker='  "name": "application-management",';
  if(source.split(marker).length!==2||/"services"\s*:/.test(source))throw Error("Unexpected production template; refusing to overwrite service bindings.");
  const bindings=[{binding:"RELAX_CONTROL",service:"relax",entrypoint:"RelaxControl"},{binding:"RELAX_RUNTIME_GATEWAY",service:"relax",entrypoint:"RelaxRuntimeGateway"}];
