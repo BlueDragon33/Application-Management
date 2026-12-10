@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { launcherIconPaths } from "./launcher-feature-icons.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { scheduleClientInitialization } from "./client-initialization";
 import { russianTimeTrainerTool } from "./tools/russian-time-trainer/tool-entry";
@@ -113,15 +114,7 @@ function standaloneCenter(user: { displayName: string; email: string }): CenterB
   };
 }
 const systemTools: readonly SystemTool[] = [
-  { id: "tool-vietnam-music", name: "Giải trí (bản cũ)", href: "/tools/vietnam-music", category: "Tool", note: "Tuyến đã phát hành được giữ để quay lui; dữ liệu cũ không di chuyển tự động." },
   { ...russianTimeTrainerTool, note: russianTimeTrainerTool.description },
-  {
-    id: "tool-vietnam-music",
-    name: "Giải trí",
-    href: "/tools/vietnam-music",
-    category: "Tool",
-    note: "Lưu phim, ca nhạc và video học theo chủ đề; giữ danh sách Giai điệu Việt Nam.",
-  },
   {
     id: "tool-rdm-study-v40",
     name: "RDM · Học tiếng Nga",
@@ -233,11 +226,11 @@ function appGlyph(appId: string) {
   if (appId === "tool-managed-apps") return "◎";
   if (appId === "tool-deploy-ops") return "☁";
   if (appId === "tool-kd-mid-visa") return "✈";
-  return "◆";
+  return appId.split(/[-_]/).filter(Boolean).slice(0,2).map(part=>part[0]?.toUpperCase()).join("") || "·";
 }
 
 function appIconPath(appId: string) {
-  return staticApps.find((app) => app.id === appId)?.iconPath;
+  return staticApps.find((app) => app.id === appId)?.iconPath ?? launcherIconPaths[appId];
 }
 
 function appGroup(app: ApplicationConfig) {

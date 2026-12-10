@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
+import AuthenticatorStepUp from "../../authenticator-step-up";
 import {useEffect,useRef,useState} from "react";
 import {readRelaxSnapshot,changeRelaxRegistry} from "../../admin-device-client";
 import styles from "./relax-admin.module.css";
-import {accountStatuses, reviewRows, presetExpiry, recentPending, deviceKindLabel, auditActionLabel} from "./review-ui.mjs";
+import {accountStatuses, reviewRows, presetExpiry, recentPending, deviceKindLabel, auditActionLabel, runRelaxCommand} from "./review-ui.mjs";
 
 type View="overview"|"accounts"|"devices"|"audit";
 type Row=Record<string,unknown>;
@@ -39,7 +40,18 @@ export default function RelaxAdmin(){
  const submitting=useRef(false);
  const [term,setTerm]=useState("");
  const dialog=useRef<HTMLDialogElement>(null);
- useEffect(()=>{const el=dialog.current;if(draft&&el&&!el.open)el.showModal()},[draft]);
+ const [mfa,setMfa]=useState<{setupRequired:boolean}|null>(null);
+ const resolveMfa=useRef<((verified:boolean)=>void)|null>(null);
+ useEffect(()=>{const el=dialog.current;if(draft&&!mfa&&el&&!el.open)el.showModal()},[draft,mfa]);
+ useEffect(()=>()=>{resolveMfa.current?.(false);resolveMfa.current=null},[]);
+ function requestMfa(setupRequired:boolean){
+  dialog.current?.close();
+  return new Promise<boolean>(resolve=>{resolveMfa.current=resolve;setMfa({setupRequired})});
+ }
+ function finishMfa(ok:boolean){
+  const resolve=resolveMfa.current;resolveMfa.current=null;
+  setMfa(null);resolve?.(ok);
+ }
  const request=useRef(0);
  async function reload(){
   const token=++request.current;setBusy(true);setError("");setData(null);
@@ -62,7 +74,10 @@ export default function RelaxAdmin(){
   if(draft.action==="account-grant"&&(!Number.isFinite(expiresAt)||Number(expiresAt)<=Date.now())){setError("Chọn thời hạn trong tương lai.");return}
   submitting.current=true;setBusy(true);setError("");setNotice("");
   try{
-   const result=await changeRelaxRegistry({action:draft.action,target:draft.target,expectedRevision:draft.expectedRevision,expiresAt});
+   const command={action:draft.action,target:draft.target,expectedRevision:draft.expectedRevision,expiresAt};
+   const outcome=await runRelaxCommand(()=>changeRelaxRegistry(command),requestMfa);
+   if(outcome.kind==="cancelled"){setError("Đã hủy xác minh. Thời hạn đã chọn vẫn được giữ; chưa thay đổi quyền.");return}
+   const result=outcome.value;
    if(!object(result)||result.ok!==true||result.target!==draft.target||result.action!==draft.action||!object(result.row)||typeof result.auditId!=="string")throw Error("Chưa xác nhận được lệnh.");
    setDraft(null);
    const refreshed=await reload();
@@ -94,7 +109,7 @@ export default function RelaxAdmin(){
   {label:"Phiên hiệu lực",value:data?.counts.sessions.active,icon:"overview",target:"devices",hint:"Số phiên, không phải số máy"}
  ];
 
- return <div className={styles.shell}>
+ return <><div className={styles.shell}>
   <aside className={styles.sidebar}>
    <Link href="/" className={styles.brand}><i><Icon name="back"/></i><span><small>APP-MANAGEMENT</small><strong>Trung tâm quản trị</strong></span></Link>
    <div className={styles.client}><span className={styles.seal}><Icon name="film"/></span><div><small>ỨNG DỤNG GIẢI TRÍ</small><strong>Relax</strong></div></div>
@@ -164,5 +179,5 @@ export default function RelaxAdmin(){
     {audit.length?<ol className={styles.timeline}>{audit.map(a=><li key={txt(a.id)}><i><Icon name="audit"/></i><div><strong>{txt(a.actionLabel)}</strong><dl><div><dt>Người thực hiện</dt><dd>{txt(a.actor)}</dd></div><div><dt>Tài khoản</dt><dd>{txt(a.account)}</dd></div></dl></div><time>{date(a.at)}</time></li>)}</ol>:<p className={styles.empty}>{query.trim()?"Không có thao tác khớp tìm kiếm.":"Chưa có thao tác quản trị."}</p>}</>:<p className={styles.empty}>Chưa tải được nhật ký.</p>}
    </section>}
   </main>
- </div>;
+ </div>{mfa&&<AuthenticatorStepUp finish={finishMfa} setupRequired={mfa.setupRequired}/>}</>;
 }

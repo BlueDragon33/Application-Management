@@ -32,3 +32,21 @@ export function deviceKindLabel(value){
 export function auditActionLabel(value){
  switch(value){case "account-grant":return "Cấp quyền / gia hạn";case "account-block":return "Khóa tài khoản";default:return typeof value==="string"&&value?value:"Không xác định";}
 }
+
+
+// The Worker challenges before routing any mutation. Retry only an
+// explicitly unapplied command, once, and only after server-verified MFA.
+/** @template T @param {() => Promise<T>} send @param {(setupRequired: boolean) => Promise<boolean>} authenticate
+ * @returns {Promise<{kind:"complete",value:T}|{kind:"cancelled"}>}
+ */
+export async function runRelaxCommand(send,authenticate){
+ try{return {kind:"complete",value:await send()};}
+ catch(error){
+  if(!(error instanceof Error)||!("data" in error)||!error.data||typeof error.data!=="object"
+    ||!("code" in error.data)||error.data.code!=="STEP_UP_REQUIRED"
+    ||!("applied" in error.data)||error.data.applied!==false)throw error;
+  const setup="authenticatorSetupRequired" in error.data&&error.data.authenticatorSetupRequired===true;
+  if(!await authenticate(setup))return {kind:"cancelled"};
+  return {kind:"complete",value:await send()};
+ }
+}
