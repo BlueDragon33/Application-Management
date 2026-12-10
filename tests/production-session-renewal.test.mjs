@@ -17,7 +17,7 @@ function fixture(method = "google", expiry = idle, status = "active") {
   db.prepare("INSERT INTO control_accounts(email,display_name,password_salt,password_hash,status) VALUES ('a','A','s','h',?)").run(status);
   db.prepare("INSERT INTO control_sessions(session_id_hash,email,expires_at,created_at,last_seen_at,auth_method,step_up_at) VALUES ('s','a',?,0,0,?,123)").run(expiry,method);
   const renew = now => db.prepare(sql.replace(/\?([1-5])/g, "$$$1")).get({"$1":"s","$2":now,"$3":max,"$4":idle,"$5":hour});
-  const recover = now => db.prepare(readSql.replace(/\?([1-4])/g, "$$1")).get({"$1":"s","$2":now,"$3":max,"$4":idle});
+  const recover = now => db.prepare(readSql.replace(/\?([1-4])/g, (_, n) => "$" + n)).get({"$1":"s","$2":now,"$3":max,"$4":idle});
   const read = () => db.prepare("SELECT * FROM control_sessions").get();
   return { db, renew, read, recover };
 }
