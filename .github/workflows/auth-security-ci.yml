@@ -9,6 +9,7 @@ on:
       - "worker/production-auth.ts"
       - "app/session-activity.tsx"
       - "app/layout.tsx"
+      - "scripts/production-session-browser-qa.mjs"
       - "tests/production-session-renewal.test.mjs"
       - "worker/index.ts"
       - "public/authenticator-qr.js"
@@ -36,6 +37,9 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22.13.0"
@@ -46,3 +50,13 @@ jobs:
         run: npm run typecheck
       - name: Authentication regression tests
         run: node --test tests/production-session-renewal.test.mjs tests/google-production-auth.test.mjs tests/totp-step-up-auth.test.mjs tests/authenticator-qr-ui.test.mjs tests/cloudflare-production-boundary.test.mjs tests/production-deploy-trigger.test.mjs tests/production-owner-control-session.test.mjs tests/security-contract.test.mjs
+      - name: Install existing pinned Chromium QA runtime
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.visibility == 'public'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.1
+          google-chrome --version
+      - name: Real browser session lifecycle (isolated fixture)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.visibility == 'public'
+        env:
+          AM_SESSION_QA_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/production-session-browser-qa.mjs
