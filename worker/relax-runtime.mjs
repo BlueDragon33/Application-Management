@@ -2,7 +2,7 @@
 // AM supplies verified identity and server-side primary account policy. Outside AM,
 // the private Relax gateway validates its own account session; no admin route here.
 const fail=(error,status)=>Response.json({error},{status,headers:{"cache-control":"private, no-store","x-content-type-options":"nosniff"}});
-const actions=new Map([["account",["/api/account",["GET","POST"]]],["session",["/api/session",["GET"]]],["logout",["/api/session/logout",["POST"]]],["library",["/api/library",["GET","POST"]]],["program",["/api/program",["GET","POST"]]]]);
+const actions=new Map([["account",["/api/account",["GET","POST"]]],["session",["/api/session",["GET"]]],["logout",["/api/session/logout",["POST"]]],["youtube-search",["/api/youtube-search",["POST"]]],["library",["/api/library",["GET","POST"]]],["program",["/api/program",["GET","POST"]]]]);
 const pages=new Map([["/relax",["/",["GET"]]],["/relax/",["/",["GET"]]],["/relax/register",["/register",["POST"]]],["/relax/open",["/open",["POST"]]],["/relax/app",["/app",["GET"]]],["/relax/runtime/app.js",["/runtime/app.js",["GET"]]],["/relax/runtime/app.css",["/runtime/app.css",["GET"]]],["/relax/tools/vietnam-music/landscape.webp",["/tools/vietnam-music/landscape.webp",["GET"]]],...["golden","cinema","jade","wine","ivory"].map(id=>["/relax/tools/vietnam-music/themes/"+id+".svg",["/tools/vietnam-music/themes/"+id+".svg",["GET"]]])]);
 const prefix="/api/apps/relax/runtime/";
 export const isRelaxRuntimePath=path=>path==="/relax"||path.startsWith("/relax/")||path.startsWith(prefix)||path==="/api/apps/relax/runtime";
