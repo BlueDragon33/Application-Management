@@ -19,3 +19,16 @@ export function presetExpiry(days,now=new Date()){
  const pad=n=>String(n).padStart(2,"0");
  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes());
 }
+
+
+// Views share the same source; these helpers affect display only.
+/** @template {Record<string, unknown>} T @param {T[]} rows */
+export function recentPending(rows){return rows.filter(row=>row.status==="pending").slice(0,4);}
+/** @param {unknown} value */
+export function deviceKindLabel(value){
+ switch(value){case "desktop":return "Máy tính";case "phone":return "Điện thoại";case "tablet":return "Máy tính bảng";default:return "Không xác định";}
+}
+/** @param {unknown} value */
+export function auditActionLabel(value){
+ switch(value){case "account-grant":return "Cấp quyền / gia hạn";case "account-block":return "Khóa tài khoản";default:return typeof value==="string"&&value?value:"Không xác định";}
+}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import {readRelaxSnapshot,changeRelaxRegistry} from "../../admin-device-client";
 import styles from "./relax-admin.module.css";
-import {accountStatuses, reviewRows, presetExpiry} from "./review-ui.mjs";
+import {accountStatuses, reviewRows, presetExpiry, recentPending, deviceKindLabel, auditActionLabel} from "./review-ui.mjs";
 
 type View="overview"|"accounts"|"devices"|"audit";
 type Row=Record<string,unknown>;
@@ -20,7 +20,16 @@ const count=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0?Stri
 const date=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>0?new Date(v).toLocaleString("vi-VN"):"—";
 const statuses:Record<string,string>={...accountStatuses,approved:"Đã cấp quyền",revoked:"Đã thu hồi"};
 const accountFilters=[{id:"",label:"Tất cả"},...Object.entries(accountStatuses).map(([id,label])=>({id,label}))];
-const tabs:readonly {id:View;name:string;icon:string}[]=[{id:"overview",name:"Tổng quan",icon:"▦"},{id:"accounts",name:"Tài khoản",icon:"◎"},{id:"devices",name:"Thiết bị",icon:"▣"},{id:"audit",name:"Nhật ký",icon:"≡"}];
+const tabs = [
+ {id:"overview",name:"Tổng quan",title:"Quản trị Relax",description:"Theo dõi tài khoản, thiết bị và hoạt động quản trị."},
+ {id:"accounts",name:"Tài khoản & Cấp quyền",title:"Tài khoản & Cấp quyền",description:"Duyệt theo tài khoản App-Management, không theo thiết bị."},
+ {id:"devices",name:"Thiết bị & Phiên",title:"Thiết bị & Phiên",description:"Xem loại thiết bị, IP kết nối và thời điểm ghi nhận. Chỉ đọc."},
+ {id:"audit",name:"Nhật ký quản trị",title:"Nhật ký quản trị",description:"Tra lại các thao tác cấp quyền, gia hạn và khóa tài khoản."}
+] as const;
+type IconName=View|"back"|"film"|"sync";
+const shortNav:Record<View,string>={overview:"Tổng quan",accounts:"Tài khoản",devices:"Thiết bị",audit:"Nhật ký"};
+const iconPaths:Record<IconName,string>={overview:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",accounts:"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 12l2 2 3-4",devices:"M3 4h18v13H3z M8 21h8 M12 17v4",audit:"M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h6",back:"M19 12H5m7-7-7 7 7 7",film:"M3 4h18v16H3z M7 4v16 M17 4v16 M3 9h4m-4 6h4m10-6h4m-4 6h4",sync:"M20 7v5h-5 M4 17v-5h5 M6 7a7 7 0 0 1 12-1l2 4 M4 14l2 4a7 7 0 0 0 12-1"};
+function Icon({name}:{name:IconName}){return <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={iconPaths[name]}/></svg>}
 function Status({value}:{value:unknown}){const key=txt(value);return <span className={styles.status} data-status={key}>{statuses[key]??key}</span>}
 export default function RelaxAdmin(){
  const [view,setView]=useState<View>("overview");
@@ -71,22 +80,34 @@ export default function RelaxAdmin(){
  };
  const filtered=(items:Row[],fields:string[])=>items.filter(row=>fields.some(key=>txt(row[key]).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
  const accounts=data?reviewRows(data.accounts,query,filter):[];
- const kindLabel:Record<string,string>={desktop:"Máy tính",phone:"Điện thoại",tablet:"Máy tính bảng",unknown:"Không xác định"};
  const emails=new Map(data?.accounts.map(a=>[a.subject,a.email])??[]);
- const devices=data?filtered(data.devices.map(d=>({...d,email:emails.get(d.subject),type:kindLabel[txt(d.kind)]})),["id","email","subject","type","ip"]):[];
+ const devices=data?filtered(data.devices.map(d=>({...d,email:emails.get(d.subject),type:deviceKindLabel(d.kind)})),["id","email","subject","type","ip"]):[];
+ const audit=data?filtered(data.audit.map(a=>({...a,actionLabel:auditActionLabel(a.action),account:emails.get(a.target)??a.target})),["actor","target","action","actionLabel","account"]):[];
+
+ const pending=recentPending(data?.accounts??[]);
+ const current=tabs.find(t=>t.id===view)??tabs[0];
+ function navigate(next:View,status=""){setView(next);setQuery("");setFilter(status);setDraft(null);}
+ const metrics:{label:string;value:unknown;icon:View;target:View;filter?:string;hint:string}[]=[
+  {label:"Đang chờ duyệt",value:data?.counts.accounts.pending,icon:"accounts",target:"accounts",filter:"pending",hint:"Yêu cầu cần Owner xử lý"},
+  {label:"Tài khoản hiệu lực",value:data?.counts.accounts.active,icon:"accounts",target:"accounts",filter:"active",hint:"Quyền Relax đang hiệu lực"},
+  {label:"Thiết bị ghi nhận",value:data?.counts.devices.total,icon:"devices",target:"devices",hint:"Quan sát, không cấp quyền"},
+  {label:"Phiên hiệu lực",value:data?.counts.sessions.active,icon:"overview",target:"devices",hint:"Số phiên, không phải số máy"}
+ ];
 
  return <div className={styles.shell}>
   <aside className={styles.sidebar}>
-   <Link href="/" className={styles.brand}>◈ <span>App-Management<small>SERVER / CONTROL PLANE</small></span></Link>
-   <div className={styles.client}><span className={styles.seal}>RX</span><div><strong>Relax</strong><small>Quản trị ứng dụng Giải trí</small></div></div>
-   <nav aria-label="Điều hướng quản trị">{tabs.map(t=><button type="button" key={t.id} aria-current={view===t.id?"page":undefined} onClick={()=>{setView(t.id);setQuery("");setFilter("");setDraft(null)}}><span aria-hidden="true">{t.icon}</span>{t.name}</button>)}</nav>
-   <p className={styles.note}>Quản lý quyền tài khoản. Thiết bị chỉ quan sát loại máy, địa chỉ IP và lần truy cập. Không đọc thư viện hoặc lịch sử xem.</p>
+   <Link href="/" className={styles.brand}><i><Icon name="back"/></i><span><small>APP-MANAGEMENT</small><strong>Trung tâm quản trị</strong></span></Link>
+   <div className={styles.client}><span className={styles.seal}><Icon name="film"/></span><div><small>ỨNG DỤNG GIẢI TRÍ</small><strong>Relax</strong></div></div>
+   <nav aria-label="Điều hướng quản trị">{tabs.map(t=><button type="button" key={t.id} title={t.name} aria-label={t.name} aria-current={view===t.id?"page":undefined} onClick={()=>navigate(t.id)}><i><Icon name={t.id}/></i><strong className={styles.wideLabel}>{t.name}</strong><strong className={styles.compactLabel}>{shortNav[t.id]}</strong></button>)}</nav>
+   <div className={styles.source}><strong>Nguồn dữ liệu & quyền</strong><span>App-Management xác thực tài khoản</span><small>Relax kiểm tra quyền. Thiết bị chỉ quan sát.</small></div>
   </aside>
   <main className={styles.main}>
-   <header className={styles.header}><Link href="/relax">Mở Relax</Link><div><small>Server / Client / Relax</small><h1>{tabs.find(t=>t.id===view)?.name}</h1></div><button type="button" disabled={busy} onClick={()=>void reload()}>{busy?"Đang tải…":"↻ Làm mới"}</button></header>
-   <section className={styles.banner}><span className={styles.seal}>RX</span><div><h2>Relax · Giải trí</h2><p>{data?"Đã nhận dữ liệu registry từ dịch vụ Relax":"Kết nối quản trị chưa được xác minh"}</p><small>{data?"Dữ liệu lúc "+date(data.generatedAt):"Chưa có số liệu thật"}</small></div><span className={styles.status} data-status={data?"approved":"pending"}>{data?"Đọc registry":"Chưa kết nối"}</span></section>
+   <header className={styles.header}>
+    <div><small>ỨNG DỤNG <span aria-hidden="true">›</span> RELAX</small><h1>{current.title}</h1><p>{current.description}</p></div>
+    <div className={styles.topActions}><span className={styles.connection} data-connected={!!data} role="status">{busy?"Đang đồng bộ":data?"Đã kết nối Relax":"Chưa xác minh kết nối"}</span><button type="button" disabled={busy} onClick={()=>void reload()}><Icon name="sync"/> Đồng bộ</button><Link className={styles.openLink} href="/relax">Mở Relax <span aria-hidden="true">↗</span></Link></div>
+   </header>
    {error&&!draft&&<p role="alert" className={styles.notice}>{error}</p>}
-   {notice&&<p role="status">{notice}</p>}
+   {notice&&<p role="status" className={styles.feedback}>{notice}</p>}
    {draft&&<dialog ref={dialog} className={styles.dialog} aria-labelledby="relax-command-title" onCancel={e=>{e.preventDefault();if(!busy)setDraft(null)}}>
     <form onSubmit={submitCommand}>
       <header><div><small>OWNER · XÁC NHẬN QUYỀN TÀI KHOẢN</small><h2 id="relax-command-title">{draft.action==="account-block"?"Khóa tài khoản":draft.status==="active"?"Gia hạn Relax":"Cấp quyền Relax"}</h2></div>
@@ -102,10 +123,20 @@ export default function RelaxAdmin(){
     </form>
    </dialog>}
    {busy&&<p role="status">Đang kiểm tra quyền và đọc dữ liệu…</p>}
-   {view==="overview"&&<><div className={styles.metrics}>{[{title:"Tài khoản",value:data?.counts.accounts.total,tab:"accounts"},{title:"Thiết bị",value:data?.counts.devices.total,tab:"devices"},{title:"Phiên chưa hết hạn",value:data?.counts.sessions.active,tab:"devices"},{title:"Chờ duyệt",value:data?Number(data.counts.accounts.pending):undefined,tab:"accounts"}].map(item=><button className={styles.metric} type="button" key={item.title} onClick={()=>{setView(item.tab as View);setQuery("");setFilter(item.title==="Chờ duyệt"?"pending":"")}}><small>{item.title}</small><strong>{count(item.value)}</strong></button>)}</div>
-    <section className={styles.panel}><h2>Tài khoản gần đây</h2>{data?<div className={styles.tableWrap}><table><thead><tr><th>Email</th><th>Trạng thái</th><th>Hết hạn</th></tr></thead><tbody>{data.accounts.slice(0,8).map(a=><tr key={txt(a.subject)}><td>{txt(a.email)}</td><td><Status value={a.status}/></td><td>{date(a.expiresAt)}</td></tr>)}</tbody></table>{!data.accounts.length&&<p>Chưa có tài khoản đăng ký.</p>}</div>:<p>Chưa có dữ liệu từ Relax.</p>}</section></>}
+   {view==="overview"&&<>
+    <div className={styles.metrics} aria-label="Tình trạng Relax">{metrics.map((item,idx)=><button className={styles.metric} type="button" key={item.label} data-tone={idx} onClick={()=>navigate(item.target,item.filter)}><i><Icon name={item.icon}/></i><div><small>{item.label}</small><strong>{count(item.value)}</strong><span>{item.hint}</span></div></button>)}</div>
+    <div className={styles.overviewGrid}>
+     <section className={styles.panel}><div className={styles.sectionHead}><div><small>TÀI KHOẢN</small><h2>Yêu cầu chờ duyệt</h2></div><button type="button" onClick={()=>navigate("accounts","pending")}>Mở hàng chờ <span aria-hidden="true">→</span></button></div>
+       {data?(pending.length?<ul className={styles.queue}>{pending.map(row=><li key={txt(row.subject)}><strong>{txt(row.email)}</strong><Status value={row.status}/></li>)}</ul>:<p className={styles.empty}>{Number(data.counts.accounts.pending)>0?"Hồ sơ chờ không có trong danh sách mới nhất.":"Không có yêu cầu chờ duyệt."}</p>):<p className={styles.empty}>Chưa xác minh được hàng chờ.</p>}
+     </section>
+     <section className={styles.panel}><div className={styles.sectionHead}><div><small>VẬN HÀNH</small><h2>Hoạt động gần đây</h2></div><button type="button" onClick={()=>navigate("audit")}>Mở nhật ký <span aria-hidden="true">→</span></button></div>
+      {data?(data.audit.length?<ul className={styles.queue}>{data.audit.slice(0,3).map(row=><li key={txt(row.id)}><strong>{auditActionLabel(row.action)}</strong><small>{date(row.at)}</small></li>)}</ul>:<p className={styles.empty}>Chưa có hoạt động quản trị.</p>):<p className={styles.empty}>Chưa xác minh được nhật ký.</p>}
+      {data&&<p className={styles.updated}>Đồng bộ lúc {date(data.generatedAt)}</p>}
+     </section>
+    </div>
+   </>}
    {view==="accounts"&&<section className={styles.review} aria-labelledby="relax-review-heading">
-    <div className={styles.reviewIntro}><small>OWNER · QUẢN LÝ TÀI KHOẢN</small><h2 id="relax-review-heading">Cấp quyền Relax</h2><p>Xét duyệt tài khoản đã đăng nhập App-Management. Thiết bị chỉ dùng để quan sát.</p></div>
+    <div className={styles.reviewIntro}><small>OWNER · QUẢN LÝ TÀI KHOẢN</small><h2 id="relax-review-heading">Danh sách hồ sơ</h2></div>
     {data?<><div className={styles.summary} role="group" aria-label="Lọc hồ sơ theo trạng thái">
       {accountFilters.map(tab=><button type="button" className={styles.summaryCard} key={tab.id} aria-pressed={filter===tab.id} onClick={()=>setFilter(tab.id)}><small>{tab.label}</small><strong>{count(data.counts.accounts[tab.id||"total"])}</strong></button>)}
     </div>
@@ -119,9 +150,19 @@ export default function RelaxAdmin(){
       </article>)}
     </div>}</>:<p className={styles.empty}>{busy?"Đang đồng bộ hàng chờ…":"Chưa tải được hồ sơ tài khoản."}</p>}
    </section>}
-   {view==="devices"&&<section className={styles.panel}><h2>Giám sát thiết bị (chỉ đọc)</h2><p>Loại máy và IP được ghi nhận từ kết nối, có thể không chính xác; không phải dấu vân tay hay vị trí GPS. Không dùng để cấp quyền.</p><input aria-label="Tìm thiết bị" type="search" placeholder="Email, loại thiết bị, IP" value={query} onChange={e=>setQuery(e.target.value)}/>{data?<div className={styles.tableWrap}><table><thead><tr><th>Tài khoản</th><th>Loại thiết bị</th><th>IP kết nối</th><th>Ghi nhận lần đầu</th><th>Lần thấy gần nhất</th></tr></thead><tbody>{devices.map(d=><tr key={txt(d.id)}><td>{txt(d.email??d.subject)}</td><td>{txt(d.type)}</td><td>{txt(d.ip)}</td><td>{date(d.firstSeen)}</td><td>{date(d.lastSeen)}</td></tr>)}</tbody></table><p>{devices.length} mục trong tối đa 200 bản ghi gần nhất.</p></div>:<p>Chưa tải được thông tin quan sát.</p>}</section>}
-   {view==="audit"&&<section className={styles.panel}><h2>Nhật ký quản trị</h2>{data?<div className={styles.tableWrap}><table><thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Thao tác</th><th>Đối tượng</th></tr></thead><tbody>{data.audit.map(a=><tr key={txt(a.id)}><td>{date(a.at)}</td><td>{txt(a.actor)}</td><td>{txt(a.action)}</td><td>{txt(a.target)}</td></tr>)}</tbody></table>{!data.audit.length&&<p>Chưa có bản ghi.</p>}</div>:<p>Chưa tải được nhật ký.</p>}</section>}
-   <p className={styles.note}>Thao tác chỉ áp dụng cho tài khoản. Giới hạn 3 phiên trình duyệt của tài khoản ngoài được Relax tự quản lý.</p>
+   {view==="devices"&&<section className={styles.panel} aria-labelledby="relax-devices-heading">
+    <div className={styles.sectionHead}><div><small>GIÁM SÁT · CHỈ ĐỌC</small><h2 id="relax-devices-heading">Thiết bị ghi nhận</h2></div><span className={styles.readOnly}>Không cấp quyền tại đây</span></div>
+    {data?<><div className={styles.summary} role="group" aria-label="Số lượng theo loại thiết bị">
+      {[["desktop","Máy tính"],["phone","Điện thoại"],["tablet","Máy tính bảng"],["unknown","Không xác định"]].map(([key,label])=><div key={key} className={styles.summaryCard}><small>{label}</small><strong>{count(data.counts.devices[key])}</strong></div>)}
+    </div><div className={styles.reviewBar}><label>Tra cứu thiết bị<input aria-label="Tìm thiết bị" type="search" placeholder="Email, loại thiết bị, IP" value={query} onChange={e=>setQuery(e.target.value)}/></label><small>{devices.length} mục trong tối đa 200 bản ghi gần nhất</small></div>
+    {devices.length?<div className={styles.roster}>{devices.map(d=><article className={styles.caseCard} key={txt(d.id)}><header><div><small>{txt(d.type)}</small><h3>{txt(d.email??d.subject)}</h3></div><i className={styles.deviceIcon}><Icon name="devices"/></i></header><dl className={styles.facts}><div><dt>IP kết nối</dt><dd>{txt(d.ip)}</dd></div><div><dt>Ghi nhận lần đầu</dt><dd>{date(d.firstSeen)}</dd></div><div><dt>Lần thấy gần nhất</dt><dd>{date(d.lastSeen)}</dd></div></dl></article>)}</div>:<p className={styles.empty}>{query.trim()?"Không có thiết bị khớp tìm kiếm.":"Chưa ghi nhận thiết bị."}</p>}</>:<p className={styles.empty}>Chưa tải được thông tin quan sát.</p>}
+    <p className={styles.note}>IP và loại thiết bị lấy từ kết nối, không phải danh tính thiết bị hay vị trí GPS.</p>
+   </section>}
+   {view==="audit"&&<section className={styles.panel} aria-labelledby="relax-audit-heading">
+    <div className={styles.sectionHead}><div><small>ĐỐI CHIẾU THAO TÁC</small><h2 id="relax-audit-heading">Lịch sử cấp quyền</h2></div>{data&&<span className={styles.readOnly}>{data.audit.length} mục đã tải</span>}</div>
+    {data?<><div className={styles.reviewBar}><label>Tra cứu nhật ký<input aria-label="Tìm nhật ký" type="search" placeholder="Người thực hiện, email hoặc thao tác" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
+    {audit.length?<ol className={styles.timeline}>{audit.map(a=><li key={txt(a.id)}><i><Icon name="audit"/></i><div><strong>{txt(a.actionLabel)}</strong><dl><div><dt>Người thực hiện</dt><dd>{txt(a.actor)}</dd></div><div><dt>Tài khoản</dt><dd>{txt(a.account)}</dd></div></dl></div><time>{date(a.at)}</time></li>)}</ol>:<p className={styles.empty}>{query.trim()?"Không có thao tác khớp tìm kiếm.":"Chưa có thao tác quản trị."}</p>}</>:<p className={styles.empty}>Chưa tải được nhật ký.</p>}
+   </section>}
   </main>
  </div>;
 }
