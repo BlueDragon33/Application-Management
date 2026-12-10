@@ -268,6 +268,9 @@ function accountPage(identity: ProductionIdentity, profile: AccountPageData, not
       : "" }
     <div class="field"><span>Email quyền nội bộ</span><strong>${escapeHtml(identity.email)}</strong></div>
     <div class="field"><span>Đăng nhập chính</span><strong>${profile.googleLinked ? `Google · ${escapeHtml(profile.googleEmail || identity.email)}` : "Tài khoản khôi phục"}</strong></div>
+    <div class="field"><span>Duy trì đăng nhập</span><strong>${identity.authMethod === "google" ? "Bật · tự gia hạn khi sử dụng ứng dụng" : "Phiên khôi phục · 12 giờ"}</strong>
+      <p class="note">Phiên Google mới: 30 ngày không hoạt động, tối đa 90 ngày kể từ lần đăng nhập. Phiên cũ cần đăng nhập lại một lần; xác minh thao tác nhạy cảm vẫn có hiệu lực 30 phút.</p>
+    </div>
     <div class="field"><span>Bảo mật hai lớp (2FA)</span><strong>${profile.totp?.enabled ? "Đang bật · chỉ xác minh khi thao tác nhạy cảm" : "Đang tắt · có thể bật trong Cài đặt"}</strong></div>
     ${profile.setupSecret ? `
       <div class="success">
@@ -724,7 +727,7 @@ async function requireAccountStepUp(env: ProductionAuthEnv, identity: Production
 }
 
 // Only a previously authenticated, same-origin explicit activity request can renew.
- // No refresh token, new session row, role change, or step-up extension.
+// No refresh token, new session row, role change, or step-up extension.
 async function renewProductionGoogleSession(request: Request, env: ProductionAuthEnv, identity: ProductionIdentity) {
   const headers = new Headers(secureHeaders("application/json; charset=utf-8"));
   if (request.headers.get("origin") !== new URL(request.url).origin
@@ -743,8 +746,13 @@ async function renewProductionGoogleSession(request: Request, env: ProductionAut
   const row = await env.DB.prepare(
     "UPDATE control_sessions SET expires_at=MIN(created_at+?3,?2+?4) WHERE session_id_hash=?1 AND auth_method='google' AND expires_at>?2 AND created_at<=?2 AND created_at+?3>?2 AND expires_at-created_at>=?4 AND MIN(created_at+?3,?2+?4)-expires_at>=?5 AND EXISTS (SELECT 1 FROM control_accounts a WHERE a.email=control_sessions.email AND a.status='active') RETURNING expires_at",
   ).bind(identity.sessionHash, now, GOOGLE_SESSION_MAX_AGE_SECONDS, GOOGLE_SESSION_IDLE_SECONDS, GOOGLE_SESSION_RENEW_INTERVAL_SECONDS).first<{ expires_at: number }>();
-  if (row) {
-    headers.set("set-cookie", `${SESSION_COOKIE}=${token}; Max-Age=${row.expires_at - now}; Path=/; HttpOnly; Secure; SameSite=Lax`);
+  // A prior response may have been lost after the database write. Reissue
+  // the existing bounded cookie without extending expiry or writing again.
+  const current = row ?? await env.DB.prepare(
+    "SELECT s.expires_at FROM control_sessions s JOIN control_accounts a ON a.email=s.email WHERE s.session_id_hash=?1 AND s.auth_method='google' AND s.expires_at>?2 AND s.created_at<=?2 AND s.created_at+?3>?2 AND s.expires_at-s.created_at>=?4 AND s.expires_at<=s.created_at+?3 AND a.status='active'",
+  ).bind(identity.sessionHash, now, GOOGLE_SESSION_MAX_AGE_SECONDS, GOOGLE_SESSION_IDLE_SECONDS).first<{ expires_at: number }>();
+  if (current) {
+    headers.set("set-cookie", `${SESSION_COOKIE}=${token}; Max-Age=${current.expires_at - now}; Path=/; HttpOnly; Secure; SameSite=Lax`);
   }
   return new Response(null, { status: 204, headers });
 }

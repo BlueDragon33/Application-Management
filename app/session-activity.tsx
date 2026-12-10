@@ -25,7 +25,7 @@ export default function SessionActivity() {
           headers: { "x-am-session-activity": "1" },
         });
         if (response.status === 204) nextAttempt = Date.now() + 60 * 60 * 1000;
-        else if (response.status === 404 || response.status === 405) stopped = true;
+        else if ([401, 403, 404, 405].includes(response.status)) stopped = true;
       } catch {
         // Transient network failure does not invalidate the current session.
       } finally {
