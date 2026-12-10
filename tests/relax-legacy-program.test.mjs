@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {forwardRelaxRuntime} from "../worker/relax-runtime.mjs";
+test("legacy program travels only on same-origin open from authenticated database owner, not browser input",async()=>{
+ const email="account@example.org",identity={email,sessionHash:"a".repeat(43)},calls=[],reads=[];
+ const db={prepare(sql){assert.match(sql,/FROM vietnam_music_programs WHERE owner_email=\?1/);return {bind(owner){reads.push(owner);return {first:async()=>({program_json:'[{"title":"old"}]'})}}}}};
+ const service={request(input){calls.push(input);return new Response(null,{status:303,headers:{location:"/app"}})}};
+ const req=(url,origin)=>new Request("https://am.example"+url,{method:"POST",headers:{origin,"content-type":"application/json","x-legacy-owner":"other@example.org"},body:JSON.stringify({email:"third@example.org",legacyProgram:"forged"})});
+ const opt={identity,service,primaryEmail:email,legacyDb:db};
+ assert.equal((await forwardRelaxRuntime(req("/relax/open","https://other.example"),opt)).status,403);
+ assert.deepEqual(reads,[]);
+ assert.equal((await forwardRelaxRuntime(req("/relax/open","https://am.example"),opt)).status,303);
+ assert.deepEqual(reads,[email]);
+ assert.deepEqual(calls[0].legacyProgram,{email,json:'[{"title":"old"}]'});
+ await forwardRelaxRuntime(req("/relax/open","https://am.example"),{...opt,identity:null});
+ await forwardRelaxRuntime(req("/relax/register","https://am.example"),opt);
+ assert.deepEqual(reads,[email]);
+ assert.equal(calls[1].legacyProgram,undefined);
+ assert.equal(calls[2].legacyProgram,undefined);
+});

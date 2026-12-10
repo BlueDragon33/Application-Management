@@ -964,6 +964,7 @@ export async function productionStepUpGate(
     payload = await request.clone().json().catch(() => ({})) as Record<string, unknown>;
   }
 
+  if(pathname==="/api/apps/relax/snapshot"&&text(payload.action)==="command"&&(!state.enabled||!stepUpFresh(identity)))return stepUpRequiredResponse(state.configured&&!state.enabled);
   // Every Owner account/manager mutation requires enrolled, recent 30-minute
   // TOTP—not only first approval. Production must fail closed even for
   // clients that bypass the visible Owner Console.

@@ -1,5 +1,6 @@
 /** Cloudflare Worker entry point for Application Management. */
 import handler from "vinext/server/app-router-entry";
+import {forwardRelaxRuntime,isRelaxRuntimePath} from "./relax-runtime.mjs";
 import {
   handlePreviewLogin,
   handlePreviewLogout,
@@ -33,6 +34,7 @@ import {
 
 interface Env {
   ASSETS: Fetcher;
+  RELAX_RUNTIME_GATEWAY?: {request(input:unknown):Promise<Response>};
   DB: D1Database;
   BOI_ECH_BASE_URL?: string;
   CONTROL_SERVICE_SECRET?: string;
@@ -254,6 +256,7 @@ const worker = {
     const channel = env.APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL;
     const isPreview = channel === "cloudflare-preview";
     const isProduction = channel === "cloudflare-production";
+    if(isRelaxRuntimePath(url.pathname)&&!isProduction)return new Response("Not Found",{status:404});
     // PWA installability metadata contains no private application data and must
     // be readable before login so Chromium can validate the manifest and
     // service worker deterministically.
@@ -303,7 +306,13 @@ const worker = {
 
       if (!readback) {
         const identity = await productionIdentity(request, env);
-        if (!identity) return productionUnauthorized(request);
+        // Only Relax's narrowly allowlisted user route may proceed without AM login.
+        // Primary account is the first configured owner, matching AM bootstrap policy.
+        const relaxPrimaryEmail=env.CONTROL_OWNER_EMAILS?.split(",")[0]?.trim().toLowerCase();
+        if (!identity) {
+          if(isRelaxRuntimePath(url.pathname))return forwardRelaxRuntime(request,{identity:null,service:env.RELAX_RUNTIME_GATEWAY,primaryEmail:relaxPrimaryEmail});
+          return productionUnauthorized(request);
+        }
         if (url.pathname === "/__sso/authorize") return authorizeBlueprintSso(request, env, identity);
         if (url.pathname === "/__sso/v2/authorize") return authorizeManagedSso(request, env, identity);
         if (url.pathname === productionAccountPath() || url.pathname.startsWith(`${productionAccountPath()}/`)) {
@@ -311,6 +320,7 @@ const worker = {
         }
         const stepUpResponse = await productionStepUpGate(request, env, identity);
         if (stepUpResponse) return stepUpResponse;
+        if(isRelaxRuntimePath(url.pathname))return forwardRelaxRuntime(request,{identity,service:env.RELAX_RUNTIME_GATEWAY,primaryEmail:relaxPrimaryEmail,legacyDb:env.DB});
         request = withProductionIdentity(request, identity);
       }
     }

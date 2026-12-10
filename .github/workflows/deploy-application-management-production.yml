@@ -56,6 +56,7 @@ jobs:
     timeout-minutes: 40
     environment: application-management-production
     env:
+      RELAX_PRODUCTION_ENABLED: ${{ vars.RELAX_PRODUCTION_ENABLED }}
       RELEASE_CONFIRM: ${{ inputs.confirm }}
       RELEASE_REVISION: ${{ inputs.release_revision }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

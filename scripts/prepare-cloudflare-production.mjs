@@ -126,6 +126,16 @@ for (const secretName of [
 if (source.includes(LEGACY_SITES_D1_ID) || source.includes(LOCAL_D1_ID)) throw new Error("Generated production config references a forbidden D1 identity.");
 if (source.includes(".chatgpt.site")) throw new Error("Generated production config contains a ChatGPT Sites fallback.");
 
+// Explicit opt-in; disabled by default. Existing production routes/DB unchanged.
+const relaxEnabled=text("RELAX_PRODUCTION_ENABLED");
+if(relaxEnabled&&!["true","false"].includes(relaxEnabled))throw Error("RELAX_PRODUCTION_ENABLED must be true, false or unset.");
+if(relaxEnabled==="true"){
+ const marker='  "name": "application-management",';
+ if(source.split(marker).length!==2||/"services"\s*:/.test(source))throw Error("Unexpected production template; refusing to overwrite service bindings.");
+ const bindings=[{binding:"RELAX_CONTROL",service:"relax",entrypoint:"RelaxControl"},{binding:"RELAX_RUNTIME_GATEWAY",service:"relax",entrypoint:"RelaxRuntimeGateway"}];
+ source=source.replace(marker,marker+"\n  \"services\": "+JSON.stringify(bindings)+",");
+}
+
 fs.writeFileSync(OUTPUT, source);
 console.log("Application Management Cloudflare production config materialized safely.");
 console.log("Worker: application-management");
