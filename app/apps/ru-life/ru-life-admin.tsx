@@ -10,6 +10,7 @@ import {
   type ApplicationBridge,
 } from "../../admin-device-client";
 import styles from "./ru-life-admin.module.css";
+import GuideAdmin from "./guide-admin";
 
 type View = "overview" | "devices" | "sessions" | "audit";
 type DeviceStatus = "pending" | "approved" | "blocked";
@@ -367,6 +368,7 @@ export default function RuLifeAdmin({ user, publicUrl }: { user: { displayName: 
       {notice ? <div className={styles.notice} role="status">{notice}</div> : null}
 
       {view === "overview" ? <>
+        <GuideAdmin freshBridge={freshBridge} role={role} />
         <section className={styles.metrics} aria-label="Tổng quan Hòa nhập Nga">
           <button data-tone="blue" onClick={() => setView("devices")}><i><Icon name="monitor" size={28}/></i><div><span>Tổng thiết bị HN</span><strong>{devices.length}</strong><small>Registry thuộc RU_LIFE</small></div><b>›</b></button>
           <button data-tone="amber" onClick={() => { setFilter("pending"); setView("devices"); }}><i><Icon name="hourglass" size={28}/></i><div><span>Chờ duyệt</span><strong>{counts.pending}</strong><small>Cần gắn người dùng trước khi cấp quyền</small></div><b>›</b></button>
