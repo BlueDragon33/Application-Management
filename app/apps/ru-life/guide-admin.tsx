@@ -1,5 +1,5 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {upstreamJson,type ApplicationBridge} from '../../admin-device-client';
 import styles from './ru-life-admin.module.css';
 type GuideDevice={deviceId:string;deviceCode:string;deviceClass:string;state:'pending'|'approved'|'blocked';revision:number;lastSeenAt:number;active:0|1};
@@ -8,11 +8,26 @@ const labels={pending:'Chờ duyệt',approved:'Đã duyệt',blocked:'Đã khó
 const fmt=(n:number)=>n?new Date(n).toLocaleString('vi-VN'):'—';
 export default function GuideAdmin({freshBridge,role}:{freshBridge:()=>Promise<ApplicationBridge>;role:string}){
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[origin,setOrigin]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[filter,setFilter]=useState('all'),[query,setQuery]=useState(''),[expiry,setExpiry]=useState('');
+ const [checkedAt,setCheckedAt]=useState(0);
+ const linkExpiry=snapshot?.link.enabled===1?snapshot.link.expires_at:0;
+ useEffect(()=>{
+  if(!linkExpiry)return;
+  let timer:number;
+  const syncClock=()=>{
+   window.clearTimeout(timer);
+   const now=Date.now();
+   setCheckedAt(now);
+   if(linkExpiry>now)timer=window.setTimeout(syncClock,Math.min(linkExpiry-now,2147483647));
+  };
+  timer=window.setTimeout(syncClock,Math.max(0,Math.min(linkExpiry-Date.now(),2147483647)));
+  document.addEventListener('visibilitychange',syncClock);
+  return ()=>{window.clearTimeout(timer);document.removeEventListener('visibilitychange',syncClock);};
+ },[linkExpiry]);
  const canManage=role==='owner'||role==='publisher';
- async function request(body?:Record<string,unknown>){setBusy(true);setError('');try{const bridge=await freshBridge();const response=await upstreamJson<Snapshot>(bridge,'/api/control/guide',body?{method:'POST',body}:undefined);if(response.ok!==true||response.link?.id!=='prepare'||!Array.isArray(response.devices))throw new Error('Dữ liệu quyền cẩm nang không hợp lệ');if(body){const expected=Number(body.expectedRevision)+1;const found=body.operation==='set-link'?response.link:response.devices.find(d=>d.deviceId===body.deviceId);if(response.result?.revision!==expected||found?.revision!==expected)throw new Error('Trạng thái đã thay đổi, cần đồng bộ lại.');}setSnapshot(response);setOrigin(new URL(bridge.baseUrl).origin);return true;}catch(e){setSnapshot(null);setOrigin('');setError(e instanceof Error?e.message:'Không kết nối được RU_LIFE');return false}finally{setBusy(false)}}
+ async function request(body?:Record<string,unknown>){setBusy(true);setError('');try{const bridge=await freshBridge();const response=await upstreamJson<Snapshot>(bridge,'/api/control/guide',body?{method:'POST',body}:undefined);if(response.ok!==true||response.link?.id!=='prepare'||!Array.isArray(response.devices))throw new Error('Dữ liệu quyền cẩm nang không hợp lệ');if(body){const expected=Number(body.expectedRevision)+1;const found=body.operation==='set-link'?response.link:response.devices.find(d=>d.deviceId===body.deviceId);if(response.result?.revision!==expected||found?.revision!==expected)throw new Error('Trạng thái đã thay đổi, cần đồng bộ lại.');}setCheckedAt(Date.now());setSnapshot(response);setOrigin(new URL(bridge.baseUrl).origin);return true;}catch(e){setSnapshot(null);setOrigin('');setError(e instanceof Error?e.message:'Không kết nối được RU_LIFE');return false}finally{setBusy(false)}}
  async function mutate(d:GuideDevice,operation:string){if(!canManage||busy||!window.confirm(`${operation==='approve'?'Duyệt':operation==='block'?'Khóa':operation==='reset'?'Mở lại để duyệt':'Thu hồi phiên'} quyền cẩm nang của ${d.deviceCode}?`))return;await request({commandId:crypto.randomUUID(),expectedRevision:d.revision,operation,deviceId:d.deviceId});}
  async function setLink(enabled:boolean){if(role!=='owner'||busy||!snapshot)return;const expiresAt=enabled?new Date(expiry).getTime():0;if(enabled&&(!Number.isSafeInteger(expiresAt)||expiresAt<=Date.now())){setError('Chọn ngày giờ hết hạn trong tương lai.');return}if(!window.confirm(enabled?'Mở link cẩm nang với thời hạn đã chọn?':'Tắt link và vô hiệu hóa mọi phiên cẩm nang?'))return;await request({commandId:crypto.randomUUID(),expectedRevision:snapshot.link.revision,operation:'set-link',enabled,expiresAt});}
- const devices=snapshot?.devices??[],linkActive=!!snapshot&&snapshot.link.enabled===1&&snapshot.link.expires_at>Date.now(),shareUrl=linkActive&&origin?`${origin}/guide`:'';
+ const devices=snapshot?.devices??[],linkActive=!!snapshot&&snapshot.link.enabled===1&&snapshot.link.expires_at>checkedAt,shareUrl=linkActive&&origin?`${origin}/guide`:'';
  return <section className={styles.sessionPanel} aria-label="Quản lý cẩm nang chuẩn bị sang Nga"><header><div><span>GUIDE.READ · DEVICE ONLY</span><h2>Cán bộ quản lý cẩm nang</h2><p>Chỉ quản lý thiết bị và link. Không yêu cầu họ tên, mã người dùng hoặc dữ liệu chi tiêu.</p></div><button disabled={busy} onClick={()=>void request()}>{busy?'Đang đồng bộ…':'Đồng bộ cẩm nang'}</button></header>
  {error&&<p role="alert" className={styles.error}>{error}</p>}{!snapshot?<p>Chưa có dữ liệu Control API được xác minh. Thao tác và thống kê đang khóa.</p>:<>
  <section className={styles.metrics} aria-label="Thống kê cẩm nang">{[['Tổng thiết bị',devices.length],['Chờ duyệt',devices.filter(d=>d.state==='pending').length],['Hoạt động',devices.filter(d=>d.active===1).length],['Đã khóa',devices.filter(d=>d.state==='blocked').length]].map(([label,n])=><div key={label}><span>{label}</span><strong> {n}</strong></div>)}</section>
