@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "project": "BlueDragon33/Application-Management",
-  "constitutionPolicy": "blueprint-os:universal-century-grade@1.3.0",
+  "constitutionPolicy": "blueprint-os:universal-century-grade@1.5.0",
   "defaultPrinciple": "LOCAL_FIRST_OFFLINE_CAPABLE_PROVIDER_REPLACEABLE",
   "canonicalAuthorityRule": "Application Management owns only central management policy/device-role/audit state. Client domain data remains in each client.",
   "dependencies": [
@@ -10,11 +10,16 @@
       "provider": "jsdom@26.1.0 (dev dependency)",
       "runtimeClass": "LOCAL_TEST_ONLY",
       "costClass": "local-free",
-      "purpose": ["execute emitted intake HTML, DOM events and persistence regression scenarios"],
+      "purpose": [
+        "execute emitted intake HTML, DOM events and persistence regression scenarios"
+      ],
       "dataBoundary": "synthetic fixtures only; no external calls or real applicant data",
       "canonicalState": "test fixtures only, never product state or gate authority",
       "degradedBehavior": "product runtime unaffected; DOM verification unavailable without test dependency",
-      "exportPath": ["source-controlled tests", "test logs"],
+      "exportPath": [
+        "source-controlled tests",
+        "test logs"
+      ],
       "replacementPath": "equivalent browser regression runner",
       "removalTrigger": "equivalent emitted-page browser coverage replaces these DOM tests"
     },
@@ -43,8 +48,8 @@
       "runtimeClass": "OPTIONAL_PUBLISH",
       "costClass": "user-selected",
       "purpose": [
-        "hosted production UI",
-        "platform-authenticated identity headers"
+        "existing hosted UI compatibility during separately authorized migration",
+        "existing platform-authenticated identity headers"
       ],
       "dataBoundary": "central management metadata and explicitly configured bridge calls",
       "canonicalState": "not required for local-first development",
@@ -53,16 +58,17 @@
         "source-controlled app",
         "portable D1/schema exports"
       ],
-      "replacementPath": "Cloudflare Worker or another authenticated host behind same app contracts"
+      "replacementPath": "Cloudflare Worker preserving authenticated app contracts; retire existing route only after separately authorized verified migration and rollback",
+      "status": "legacy-existing-only-no-new-publish-target"
     },
     {
       "id": "cloudflare-workers-d1",
       "provider": "Cloudflare Workers / D1",
       "runtimeClass": "OPTIONAL_PUBLISH",
-      "costClass": "free-tier-or-paid-optional",
+      "costClass": "free-tier-only-for-current-zero-spend-scope",
       "purpose": [
-        "preview/alternative hosting",
-        "managed D1 runtime"
+        "designated target for new authorized production publication",
+        "managed D1 runtime; local or isolated QA first, hosted Preview not required"
       ],
       "dataBoundary": "central management state only; no direct client domain database access",
       "canonicalState": "provider-specific persistence must remain exportable",
@@ -178,8 +184,22 @@
       "remote provider failure is isolated to that provider/client capability",
       "data export/restore path exists for central state",
       "no raw secret/private-key/session material is written to Drive/Sheets",
-      "paid hosting is optional unless separately justified and approved"
+      "paid hosting is optional unless separately justified and approved",
+      "no new mandatory hosted Preview or paid service for engineering QA",
+      "existing legacy provider retirement requires authorized equivalent controls and verified rollback",
+      "exact candidate publication and main merge require separate current authority"
     ],
     "productionAuthority": "separate-explicit-release-gate"
+  },
+  "policySourceRevision": "6898ec66688452a68213c8be092dcaa130557018",
+  "releasePolicy": {
+    "targetProvider": "cloudflare",
+    "hostedPreviewRequired": false,
+    "localOrIsolatedQARequired": true,
+    "legacyProviderRetirement": "SEPARATE_AUTHORIZED_MIGRATION",
+    "canonicalAdoptionEvidence": "REQUIRED_SEPARATELY",
+    "productionAuthority": "separate-explicit-release-gate",
+    "mergeAuthority": "separate-explicit-merge-decision",
+    "exactRevisionAndRollbackRequired": true
   }
 }

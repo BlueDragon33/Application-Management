@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "application-management-preview",
-  "main": "./worker/index.ts",
+  "main": "./worker/preview-entry.ts",
   "compatibility_date": "2026-09-10",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 
