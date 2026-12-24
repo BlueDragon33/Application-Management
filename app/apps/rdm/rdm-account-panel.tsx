@@ -36,7 +36,7 @@ export default function RdmAccountPanel(){
    setConfirm(null);setInvite("");setReview(null);setRights(false);
    await run(async()=>{const r=await rdmAccountAction(command);if(r.ok!==true)throw Error("Chưa xác nhận kết quả ghi.");
      const path=str(r.invitePath);if(path){if(!/^\/class-invite#[a-f0-9]{64}$/.test(path))throw Error("Link mời không hợp lệ.");
-      setInvite("https://rdm-study-v40.boiech-ai.workers.dev"+path);}
+      setInvite("https://rdm-account-share-r12-preview.boiech-ai.workers.dev"+path);}
      await read();setNotice("Đã ghi nhận và tải lại trạng thái từ RDM.");
    });
  }
@@ -90,3 +90,4 @@ export default function RdmAccountPanel(){
    {confirm&&<div className={styles.overlay}><section role="dialog" aria-modal="true" aria-label="Xác nhận thao tác" className={styles.modal}><h2>{confirm.label}</h2><p>Thay đổi sẽ được ghi nhật ký và xác nhận lại từ RDM. Chỉ thực hiện một lần.</p><button disabled={busy} onClick={()=>mutate(confirm.command)}>Xác nhận</button><button onClick={()=>setConfirm(null)}>Hủy</button></section></div>}
  </main>
 }
+
