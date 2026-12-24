@@ -540,6 +540,13 @@ export async function cloudflarePreviewAdminAction(body: Record<string, unknown>
   return await secureApi("/api/apps/boi-ech/cloudflare-preview", credential, access, body);
 }
 
+export async function rdmAccountAction(body: Record<string, unknown>) {
+  const { credential, access } = await approvedSession();
+  if (access.status !== "approved" || access.role !== "owner")
+    throw new AdminApiError("Chỉ Owner được quản trị tài khoản RDM.", { code: "OWNER_REQUIRED" });
+  return await secureApi("/api/apps/rdm/account-entitlements", credential, access, body);
+}
+
 export async function centerAdminAction(body: Record<string, unknown>) {
   const { credential, access } = await approvedSession();
   if (access.status !== "approved") throw new AdminApiError("Thiết bị quản trị chưa được cấp quyền.", { device: access });

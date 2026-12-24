@@ -2,6 +2,7 @@ export type ManagedClientId =
   | "health-care"
   | "ru-life"
   | "boi-ech"
+  | "rdm"
   | "bauman-master-ai"
   | "bauman-runtime"
   | "price-report-control"
@@ -16,6 +17,7 @@ export type ClientNetworkSpec = {
     | "health-care"
     | "ru-life"
     | "boi-ech"
+    | "rdm"
     | "bauman-master-ai"
     | "price-report-tunggiabao"
     | "growup-mychildren"
@@ -102,6 +104,18 @@ export const clientNetworkRegistry = {
     probePath: "/api/control/runtime",
     bridgeSecretEnv: "CONTROL_SERVICE_SECRET",
     localBridgeSecretEnv: "CONTROL_SERVICE_LOCAL_SECRET",
+  },
+  "rdm": {
+    id: "rdm",
+    applicationId: "rdm",
+    label: "RDM Account Control",
+    endpointKind: "control",
+    productionEnv: "RDM_CONTROL_BASE_URL",
+    localEnv: "RDM_CONTROL_LOCAL_BASE_URL",
+    localDefault: "http://127.0.0.1:3011",
+    probePath: "/api/control/runtime",
+    bridgeSecretEnv: "RDM_CONTROL_BRIDGE_SECRET",
+    localBridgeSecretEnv: "RDM_CONTROL_BRIDGE_LOCAL_SECRET",
   },
   "nc03-runtime": {
     id: "nc03-runtime",

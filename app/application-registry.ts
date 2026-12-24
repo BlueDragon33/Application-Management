@@ -82,6 +82,18 @@ const baumanChildren: readonly SubClientConfig[] = [
 
 export const applicationRegistry: readonly ApplicationConfig[] = [
   {
+    id: "rdm", name: "Russian Display-Master", shortName: "RDM", href: "/apps/rdm",
+    publicUrl: "https://rdm-study-v40.boiech-ai.workers.dev/index.html", initials: "RDM",
+    category: "Học tập", tier: "client", status: "warning", contractState: "migrating",
+    repository: "BlueDragon33/Russian-Display-Master",
+    scope: "Quản lý tài khoản, lớp riêng, học liệu và quyền theo module.",
+    contractNote: "Chỉ thao tác khi bridge RDM phiên bản chia sẻ 2 và nguồn triển khai được xác minh. Chưa nghiệm thu Production.",
+    devicePolicy: "RDM sở hữu tài khoản, phiên, tiến độ riêng; AM chỉ dùng quyền Owner đã xác thực.",
+    deviceExperiences: standardDeviceExperiences,
+    capabilities: ["Bốn cấp quyền", "Lớp riêng", "Link mời", "Cấp module", "Duyệt học liệu", "Báo lỗi", "Audit"],
+    guardrails: ["Không tự cấp quyền Production", "Không lưu tiến độ cá nhân vào AM", "Không thanh toán thật", "Không chia sẻ học liệu chưa duyệt"],
+  },
+  {
     id: "software-blueprint-hub", name: "Software Blueprint Hub", shortName: "Blueprint OS", href: "/apps/software-blueprint-hub", publicUrl: "https://software-blueprint-hub.vercel.app/", previewUrl: "https://software-blueprint-hub-git-main-dinhnam3391-4708.vercel.app/", ssoStartUrl: "https://software-blueprint-hub-git-main-dinhnam3391-4708.vercel.app/api/sso/start",
     contractSource: "repository",
     initials: "BP", category: "Kỹ thuật", tier: "client", status: "warning", contractState: "migrating",
