@@ -1,6 +1,6 @@
 // Candidate transport adapter: canonical AM Owner proof is resolved by the existing route.
 type Actor = { email:string; role:string };
-type IdentityPin = { release:string; sourceHead:string; sourceTree:string };
+type IdentityPin = { release:string; sourceHead:string; sourceTree:string; sourceTrack?:"main"|"preview" };
 const encoder = new TextEncoder();
 const hex = (bytes: Uint8Array) => Array.from(bytes, b=>b.toString(16).padStart(2,'0')).join('');
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
@@ -12,7 +12,7 @@ export function validateRdmIdentity(value: unknown, pin: IdentityPin, sharingVer
   if(!value || typeof value !== 'object' || !pin.release || !/^[a-f0-9]{40}$/.test(pin.sourceHead) || !/^[a-f0-9]{40}$/.test(pin.sourceTree)) return false;
   const r=value as Record<string,unknown>;
   return r.applicationId==='rdm' && r.repository==='BlueDragon33/Russian-Display-Master' && r.runtime==='rdm'
-    && r.controlContract==='application-management' && r.controlGeneration===2 && r.sourceTrack==='main'
+    && r.controlContract==='application-management' && r.controlGeneration===2 && r.sourceTrack===(pin.sourceTrack??'main')
     && r.authMode==='d1_session' && r.commandBinding==='v1-body-nonce' && r.release===pin.release
     && r.sourceHead===pin.sourceHead && r.sourceTree===pin.sourceTree
     && (sharingVersion===undefined||r.sharingVersion===sharingVersion);

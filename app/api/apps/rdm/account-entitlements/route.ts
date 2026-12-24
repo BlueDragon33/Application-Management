@@ -22,10 +22,13 @@ export async function POST(request:Request){
    const actor=await verifyControlProof(proofDeviceId?{...input,deviceId:proofDeviceId}:input);
    if(actor.role!=="owner")return json({error:"OWNER_REQUIRED"},403);
    const env=await envValues();
-   const pin={release:String(env.RDM_EXPECTED_RELEASE||""),sourceHead:String(env.RDM_EXPECTED_SOURCE_HEAD||""),sourceTree:String(env.RDM_EXPECTED_SOURCE_TREE||"")};
+   // This branch is approved for one protected Preview only; never invoke production.
+   const expectedPreviewOrigin="https://rdm-account-share-r12-preview.boiech-ai.workers.dev";
+   if(env.APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL!=="cloudflare-preview"||env.RDM_CONTROL_BASE_URL!==expectedPreviewOrigin||env.RDM_EXPECTED_SOURCE_TRACK!=="preview")return json({error:"RDM_PREVIEW_ONLY"},503);
+   const pin={release:String(env.RDM_EXPECTED_RELEASE||""),sourceHead:String(env.RDM_EXPECTED_SOURCE_HEAD||""),sourceTree:String(env.RDM_EXPECTED_SOURCE_TREE||""),sourceTrack:"preview" as const};
    let bridge;
    try{bridge=await resolveClientBridge("rdm");}catch{return json({error:"RDM_BRIDGE_NOT_CONFIGURED"},503);}
-   if(bridge.secret.length<32)return json({error:"RDM_BRIDGE_NOT_CONFIGURED"},503);
+   if(bridge.baseUrl!==expectedPreviewOrigin||bridge.secret.length<32)return json({error:"RDM_BRIDGE_NOT_CONFIGURED"},503);
    const identity=await boundedFetch(bridge.baseUrl+"/api/control/runtime",{method:"GET",credentials:"omit"});
    if(identity.status!==200||!identity.headers.get("content-type")?.includes("application/json")||!validateRdmIdentity(await identity.json().catch(()=>null),pin,2))return json({error:"RDM_RUNTIME_UNVERIFIED"},409);
    let command;

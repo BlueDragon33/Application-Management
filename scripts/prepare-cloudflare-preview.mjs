@@ -69,6 +69,21 @@ function safeReplacement(value, name) {
   return value;
 }
 
+const rdmPreview = {
+  RDM_CONTROL_BASE_URL: exactHttpsOrigin("RDM_CONTROL_BASE_URL"),
+  RDM_EXPECTED_RELEASE: text("RDM_EXPECTED_RELEASE"),
+  RDM_EXPECTED_SOURCE_HEAD: text("RDM_EXPECTED_SOURCE_HEAD"),
+  RDM_EXPECTED_SOURCE_TREE: text("RDM_EXPECTED_SOURCE_TREE"),
+  RDM_EXPECTED_SOURCE_TRACK: text("RDM_EXPECTED_SOURCE_TRACK"),
+};
+if (Object.values(rdmPreview).some(Boolean)) {
+  if (rdmPreview.RDM_CONTROL_BASE_URL !== "https://rdm-account-share-r12-preview.boiech-ai.workers.dev"
+      || !/^[a-zA-Z0-9._-]{1,100}$/.test(rdmPreview.RDM_EXPECTED_RELEASE)
+      || !/^[a-f0-9]{40}$/.test(rdmPreview.RDM_EXPECTED_SOURCE_HEAD)
+      || !/^[a-f0-9]{40}$/.test(rdmPreview.RDM_EXPECTED_SOURCE_TREE)
+      || rdmPreview.RDM_EXPECTED_SOURCE_TRACK !== "preview")
+    throw new Error("RDM Preview requires its exact separate origin, full release/head/tree pin and preview source track.");
+}
 const clients = {
   BOI_ECH_BASE_URL: exactHttpsOrigin("BOI_ECH_BASE_URL"),
   HEALTH_CARE_BASE_URL: exactHttpsOrigin("HEALTH_CARE_BASE_URL"),
@@ -93,7 +108,7 @@ const replacements = {
   __CONTROL_OWNER_EMAILS__: ownerEmails(),
   __APPLICATION_MANAGEMENT_BUILD_REVISION__: revision(),
   __APPLICATION_MANAGEMENT_ACCESS_MODE__: accessMode(),
-  ...Object.fromEntries(Object.entries(clients).map(([key, value]) => [`__${key}__`, value])),
+  ...Object.fromEntries(Object.entries({...clients,...rdmPreview}).map(([key, value]) => [`__${key}__`, value])),
 };
 
 for (const [token, rawValue] of Object.entries(replacements)) {
@@ -103,7 +118,7 @@ for (const [token, rawValue] of Object.entries(replacements)) {
 if (/__[A-Z0-9_]+__/.test(source)) throw new Error("Cloudflare preview config still contains unresolved placeholders.");
 if (/"LOCAL_DEV_AUTH"\s*:/.test(source)) throw new Error("LOCAL_DEV_AUTH must never be materialized into Cloudflare preview.");
 if (source.includes("APPLICATION_MANAGEMENT_PREVIEW_ACCESS_SECRET")) throw new Error("Preview access secret must remain a Worker secret and never enter Wrangler vars.");
-for (const secretName of ["GROWUP_CONTROL_SERVICE_SECRET", "PRICE_REPORT_CONTROL_SERVICE_SECRET", "VERCEL_TOKEN", "NEON_API_KEY"]) {
+for (const secretName of ["RDM_CONTROL_BRIDGE_SECRET", "GROWUP_CONTROL_SERVICE_SECRET", "PRICE_REPORT_CONTROL_SERVICE_SECRET", "VERCEL_TOKEN", "NEON_API_KEY"]) {
   if (source.includes(secretName)) throw new Error(`${secretName} must remain a Worker secret and never enter Wrangler vars.`);
 }
 if (source.includes(LEGACY_SITES_D1_ID) || source.includes(LOCAL_D1_ID)) throw new Error("Generated preview config references a forbidden D1 identity.");
