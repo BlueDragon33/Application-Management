@@ -52,3 +52,11 @@ export async function buildRdmOwnerCommand(actor:Actor,secret:string,input:Recor
   const token=signedInput+'.'+base64url(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(signedInput))));
   return {body,token};
 }
+
+
+// Server-only second gate for the isolated pilot; never accepts a client-supplied key.
+export function rdmPreviewRequestOptions(origin:string, key:unknown, token?:string, body?:string):RequestInit {
+  if(origin!=='https://rdm-account-share-r12-preview.boiech-ai.workers.dev'||typeof key!=='string'||key.length<32||key.length>256||!/^[\x21-\x7e]+$/.test(key))throw new Error('RDM_PREVIEW_GATE_NOT_CONFIGURED');
+  if((token===undefined)!==(body===undefined))throw new Error('RDM_PREVIEW_COMMAND_INVALID');
+  return {method:token===undefined?'GET':'POST',headers:{'X-RDM-Preview-Key':key,...(token===undefined?{}:{authorization:'Bearer '+token,'content-type':'application/json'})},body,credentials:'omit',cache:'no-store',redirect:'error'};
+}

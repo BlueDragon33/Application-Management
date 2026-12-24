@@ -1,11 +1,11 @@
 import { resolveClientBridge } from "../../../../client-origin.server";
 import { controlErrorResponse, verifyControlProof } from "../../../../control-device.server";
-import { buildRdmOwnerCommand, validateRdmIdentity } from "../../../../rdm-control-bridge";
+import { buildRdmOwnerCommand, validateRdmIdentity, rdmPreviewRequestOptions } from "../../../../rdm-control-bridge";
 export const dynamic = "force-dynamic";
 function json(value:unknown,status=200){return Response.json(value,{status,headers:{"cache-control":"private,no-store","x-content-type-options":"nosniff"}});}
 async function boundedFetch(url:string,init:RequestInit){
  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
- try{return await fetch(url,{...init,cache:"no-store",redirect:"manual",signal:controller.signal});}
+ try{return await fetch(url,{...init,cache:"no-store",redirect:"error",signal:controller.signal});}
  finally{clearTimeout(timer);}
 }
 async function envValues(){
@@ -29,14 +29,17 @@ export async function POST(request:Request){
    let bridge;
    try{bridge=await resolveClientBridge("rdm");}catch{return json({error:"RDM_BRIDGE_NOT_CONFIGURED"},503);}
    if(bridge.baseUrl!==expectedPreviewOrigin||bridge.secret.length<32)return json({error:"RDM_BRIDGE_NOT_CONFIGURED"},503);
-   const identity=await boundedFetch(bridge.baseUrl+"/api/control/runtime",{method:"GET",credentials:"omit"});
+   let runtimeOptions:RequestInit;
+   try{runtimeOptions=rdmPreviewRequestOptions(bridge.baseUrl,env.RDM_PREVIEW_ACCESS_KEY);}catch{return json({error:"RDM_PREVIEW_GATE_NOT_CONFIGURED"},503);}
+   const identity=await boundedFetch(bridge.baseUrl+"/api/control/runtime",runtimeOptions);
    if(identity.status!==200||!identity.headers.get("content-type")?.includes("application/json")||!validateRdmIdentity(await identity.json().catch(()=>null),pin,2))return json({error:"RDM_RUNTIME_UNVERIFIED"},409);
    let command;
    try{command=await buildRdmOwnerCommand({email:actor.email,role:actor.role},bridge.secret,input);}
    catch{return json({error:"INVALID_COMMAND"},400);}
-   const response=await boundedFetch(bridge.baseUrl+"/api/control/accounts",{method:"POST",headers:{authorization:"Bearer "+command.token,"content-type":"application/json"},body:command.body,credentials:"omit"});
+   const response=await boundedFetch(bridge.baseUrl+"/api/control/accounts",rdmPreviewRequestOptions(bridge.baseUrl,env.RDM_PREVIEW_ACCESS_KEY,command.token,command.body));
    if(response.status>=300&&response.status<400)return json({error:"BRIDGE_REDIRECT_BLOCKED"},502);
    if(!response.headers.get("content-type")?.includes("application/json"))return json({error:"BRIDGE_RESPONSE_INVALID"},502);
    return json(await response.json(),response.status);
  }catch(error){return controlErrorResponse(error);}
 }
+
