@@ -4,6 +4,8 @@ const TEMPLATE = "wrangler.cloudflare.example.jsonc";
 const OUTPUT = "wrangler.cloudflare.jsonc";
 const LOCAL_D1_ID = "00000000-0000-0000-0000-000000000003";
 const LEGACY_SITES_D1_ID = "1cf8f6b4-6c23-4479-8751-47703ecac92b";
+// Owner-approved shared Preview database. Never use this pin in Production.
+const RDM_SHARED_AM_PREVIEW_D1_ID = "00f8a685-452f-472c-81c5-4d0b1c4037c9";
 
 function text(name) {
   return String(process.env[name] ?? "").trim();
@@ -76,7 +78,14 @@ const rdmPreview = {
   RDM_EXPECTED_SOURCE_TREE: text("RDM_EXPECTED_SOURCE_TREE"),
   RDM_EXPECTED_SOURCE_TRACK: text("RDM_EXPECTED_SOURCE_TRACK"),
 };
-if (Object.values(rdmPreview).some(Boolean)) {
+const rdmPreviewEnabled = Object.values(rdmPreview).some(Boolean);
+const rdmSharedD1Id = text("RDM_SHARED_PREVIEW_D1_DATABASE_ID").toLowerCase();
+if (!rdmPreviewEnabled && rdmSharedD1Id) throw new Error("Shared RDM Preview D1 requires the complete RDM Preview configuration.");
+if (rdmPreviewEnabled) {
+  // The RDM candidate binding must be independently read back before enabling this bridge.
+  // This guard verifies deployment intent only; it is not proof of the live binding or schema.
+  if (d1Id() !== RDM_SHARED_AM_PREVIEW_D1_ID || rdmSharedD1Id !== RDM_SHARED_AM_PREVIEW_D1_ID)
+    throw new Error("RDM Preview must reuse the exact existing application-management-preview-db. No new or Production D1.");
   if (rdmPreview.RDM_CONTROL_BASE_URL !== "https://rdm-account-share-r12-preview.boiech-ai.workers.dev"
       || !/^[a-zA-Z0-9._-]{1,100}$/.test(rdmPreview.RDM_EXPECTED_RELEASE)
       || !/^[a-f0-9]{40}$/.test(rdmPreview.RDM_EXPECTED_SOURCE_HEAD)
@@ -128,5 +137,6 @@ fs.writeFileSync(OUTPUT, source);
 console.log("Application Management Cloudflare preview config materialized safely.");
 console.log("Worker: application-management-preview");
 console.log("D1: application-management-preview-db (isolated preview database)");
+if (rdmPreviewEnabled) console.log("RDM: shared AM Preview D1 intent validated; runtime binding and namespace must still be verified.");
 console.log("Access: application-level preview secret installed separately as a Worker secret");
 console.log(`Configured client origins: ${Object.entries(clients).filter(([, value]) => value).map(([key]) => key).join(", ") || "none"}`);

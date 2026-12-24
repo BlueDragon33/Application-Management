@@ -1,0 +1,11 @@
+# RDM–AM shared Preview D1 (Owner decision 2026-12-24)
+
+Use the existing `application-management-preview-db` (D1 ID `00f8a685-452f-472c-81c5-4d0b1c4037c9`) for this integration preview. No new D1, no Production bindings, no existing data reads/writes. AM remains the account/control authority; use the existing AM Preview Worker and the isolated RDM Preview origin already pinned in this branch.
+
+## Deployment gate (not a deployment result)
+- The AM materializer validates the existing Preview DB identity and requires the independently verified RDM Preview binding ID in `RDM_SHARED_PREVIEW_D1_DATABASE_ID` before it generates an RDM-enabled config. An environment declaration is not proof of the actual binding. Keep the existing deploy workflow dormant until the real source and live binding readback are verified.
+- RDM must use new `rdm_preview_*` names for its tables, indexes, triggers and any migrations journal; all references, foreign keys and SQL statements must be checked against the exact names. Do not execute the old dedicated-DB migration: its generic `accounts`, `account_sessions`, `account_audit` etc. are not approved for a shared database.
+- Inspect only schema metadata to confirm namespace absence/ownership; use an in-memory copy of the exact AM schema with synthetic sentinels to exercise migration, failure, replay, and cleanup. Prove the RDM path has no SQL access to AM tables, including via injection or unexpected queries. A prefix alone is not a security boundary: D1 bindings can access every table in a DB.
+- Use only two synthetic accounts and their test records for acceptance, quarantine any uploads, never move actual personal files/audio to this Preview. Verify account isolation, AM control proof, revocation and no Production effects on the hosted Preview; stop and close test processes afterward.
+- Do not change existing AM Preview authentication, access secret, live data or existing schemas; never run AM's entire migration suite on a shared Preview casually. Cleanup is limited to this run’s synthetic RDM records using exact owned identifiers. Do not drop the shared DB or existing tables.
+- Current verified status: source-level AM configuration guard and tests; RDM shared namespace and hosted two-account acceptance still pending.
