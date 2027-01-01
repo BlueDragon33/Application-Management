@@ -522,6 +522,22 @@ export async function desktopAgentAdminAction(body: Record<string, unknown>) {
   ) as DesktopAgentAdminResponse;
 }
 
+/** RDM: use the already-enrolled AM device only; never auto-register or replay a write. */
+export async function rdmAccountAction(command: Record<string, unknown>) {
+  const credential = await readCredential();
+  if (!credential?.privateKey || credential.version !== 1) throw new Error("Cần thiết bị quản trị AM đã được cấp quyền.");
+  const { kty, crv, x, y } = credential.publicKey;
+  if (kty !== "EC" || crv !== "P-256" || !x || !y) throw new Error("Khóa thiết bị AM không hợp lệ.");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ kty, crv, x, y })));
+  const deviceId = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(command)));
+  const commandDigest=[...new Uint8Array(bytes)].map(b=>b.toString(16).padStart(2,"0")).join("");
+  const challenge=await jsonApi("/api/apps/rdm/accounts",{productionChallenge:{deviceId,commandDigest}}) as unknown as {challenge?:unknown;message?:unknown};
+  if(typeof challenge.challenge!=="string"||!/^rdmprod1\.[A-Za-z0-9_-]{43}\.[a-f0-9]{64}$/.test(challenge.challenge)||typeof challenge.message!=="string")throw new Error("Không thể tạo bằng chứng quản trị RDM.");
+  const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},credential.privateKey,new TextEncoder().encode(challenge.message));
+  return await jsonApi("/api/apps/rdm/accounts",{command,controlDeviceId:deviceId,challenge:challenge.challenge,signature:base64Url(new Uint8Array(signature))}) as unknown as Record<string,unknown>;
+}
+
 export async function managedAppsAction(body: Record<string, unknown>) {
   const { credential, access } = await approvedSession();
   if (access.status !== "approved") throw new AdminApiError("Thiết bị quản trị chưa được cấp quyền.", { device: access });

@@ -1,6 +1,6 @@
 import { contractCategoryProfiles, contractStarterForCategory } from "../../contract-category-profiles";
 import { discoverManagedContractOrigin, discoverManagedRepositoryContract } from "../../managed-contract-discovery.server";
-import { applicationRegistry, type ApplicationCategory } from "../../application-registry";
+import { applicationRegistry, isRdmTypedCatalogTarget, type ApplicationCategory } from "../../application-registry";
 import { listClientNetworkSpecs } from "../../client-network-registry";
 import { resolveClientBridge } from "../../client-origin.server";
 import { ControlAccessError, verifyControlProof } from "../../control-device.server";
@@ -168,6 +168,10 @@ export async function POST(request: Request) {
       const existing: Array<Record<string, unknown>> = [];
 
       for (const application of applicationRegistry) {
+        if (isRdmTypedCatalogTarget(application)) {
+          needsOrigin.push({id: application.id, name: application.name, category: application.category, repository: application.repository, reason: "RDM_TYPED_CONTROL_ONLY"});
+          continue;
+        }
         const current = byId.get(application.id);
         const candidate = await legacyCatalogCandidate(application);
 
@@ -325,7 +329,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "probe-all") {
-      const rows = (await listManagedCatalog()).filter((row) => row.enabled === 1);
+      const rows = (await listManagedCatalog()).filter((row) => row.enabled === 1 && !isRdmTypedCatalogTarget({id: row.id, origin: row.origin, publicUrl: row.public_url, repository: row.repository, contractPath: row.contract_path}));
       const probes = [];
       for (const row of rows) {
         probes.push(probeSummary(await probeManagedCatalogEntry(row)));

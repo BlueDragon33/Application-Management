@@ -1,6 +1,6 @@
 import { getControlDatabase, type ControlDeviceState } from "./control-device.server";
 import { contractCategoryProfiles, dynamicApplicationConfig } from "./contract-category-profiles";
-import type { ApplicationCategory } from "./application-registry";
+import { isRdmTypedCatalogTarget, type ApplicationCategory } from "./application-registry";
 
 const CONTRACT_SCHEMA = "application-management.contract/v1";
 const DEFAULT_CONTRACT_PATH = "/api/application-management/contract";
@@ -262,6 +262,7 @@ export async function listManagedCatalog() {
 export async function upsertManagedCatalog(input: Record<string, unknown>, actor: ControlDeviceState) {
   if (actor.role !== "owner") throw new Error("Chỉ Chủ hệ thống được thêm hoặc sửa contract ứng dụng.");
   const id = text(input.id).toLowerCase();
+  if (isRdmTypedCatalogTarget(input)) throw new Error("RDM_TYPED_CONTROL_ONLY");
   if (!validAppId(id)) throw new Error("ID ứng dụng phải là slug 2–63 ký tự.");
   const name = text(input.name);
   const shortName = text(input.shortName) || name;
@@ -649,7 +650,16 @@ function automationPolicyFromPayload(payload: Record<string, unknown>, capabilit
   return result;
 }
 
+function isReservedRdmRow(row: ManagedCatalogRow) {
+  return isRdmTypedCatalogTarget({ id: row.id, origin: row.origin, publicUrl: row.public_url, repository: row.repository, contractPath: row.contract_path });
+}
+
 export async function probeManagedCatalogEntry(row: ManagedCatalogRow): Promise<DynamicContractSnapshot> {
+  if (isReservedRdmRow(row)) {
+    const note = "RDM_TYPED_CONTROL_ONLY";
+    const config = dynamicApplicationConfig({ id: "rdm", name: "RDM · Học tiếng Nga", shortName: "RDM · Tiếng Nga", category: "Học tập", origin: "https://rdm-study-v40.boiech-ai.workers.dev", publicUrl: "https://rdm-study-v40.boiech-ai.workers.dev/", repository: "BlueDragon33/Russian-Display-Master", contractState: "pending", contractNote: note });
+    return {catalog: row, config: {...config, href: "/apps/rdm"}, manifest: null, credentialConfigured: false, contractConnected: false, runtimeConnected: false, connection: "pending", devices: [], webHref: config.publicUrl ?? null, remoteAdminReady: false, managementMode: "observe-only", metadataVerified: false, automation: null, note, issueCode: note};
+  }
   const category = normalizeCategory(row.category);
   const credential = await decryptCredential(row);
   try {
@@ -765,7 +775,7 @@ export async function probeManagedCatalogEntry(row: ManagedCatalogRow): Promise<
 
 export async function probeDynamicManagedApplications(appIds?: readonly string[]) {
   const allow = appIds?.length ? new Set(appIds) : null;
-  const rows = (await listManagedCatalog()).filter((row) => row.enabled === 1 && (!allow || allow.has(row.id)));
+  const rows = (await listManagedCatalog()).filter((row) => row.enabled === 1 && !isReservedRdmRow(row) && (!allow || allow.has(row.id)));
   return Promise.all(rows.map((row) => probeManagedCatalogEntry(row)));
 }
 

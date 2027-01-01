@@ -80,6 +80,27 @@ const baumanChildren: readonly SubClientConfig[] = [
   { id: "practice-workflow", name: "Workflow thực tập", initials: "PR", kind: "workflow", sourcePath: "subjects/practice-workflow", state: "workflow", contractState: "pending", note: "Workflow checklist/nhật ký/minh chứng cho các slot thực tập và sư phạm; không giả lập thành môn lý thuyết." },
 ]
 
+/** Typed RDM accounts cannot be admitted through the generic Universal Catalog. */
+export function isRdmTypedCatalogTarget(value: { id?: unknown; origin?: unknown; publicUrl?: unknown; repository?: unknown; contractPath?: unknown }): boolean {
+  const id = typeof value.id === "string" ? value.id.trim().toLowerCase() : "";
+  if (id === "rdm" || id === "tool-rdm-study-v40") return true;
+  if (typeof value.repository === "string" && value.repository.trim().toLowerCase() === "bluedragon33/russian-display-master") return true;
+  return [value.origin, value.publicUrl].some((candidate) => {
+    if (typeof candidate !== "string") return false;
+    try {
+      const url = new URL(candidate);
+      const hostname = url.hostname.replace(/\.$/, "");
+      if (hostname === "rdm-study-v40.boiech-ai.workers.dev") return true;
+      if (hostname !== "github.com" && hostname !== "raw.githubusercontent.com") return false;
+      const isRdmRepoPath = (path: string) => {
+        const [, owner, repo] = path.split("/");
+        return owner?.toLowerCase() === "bluedragon33" && repo?.toLowerCase() === "russian-display-master";
+      };
+      return isRdmRepoPath(url.pathname) || (typeof value.contractPath === "string" && isRdmRepoPath(value.contractPath));
+    } catch { return false; }
+  });
+}
+
 export const applicationRegistry: readonly ApplicationConfig[] = [
   {
     id: "relax", name: "Relax · Giải trí", shortName: "Relax", href: "/apps/relax", initials: "RX", category: "Giải trí", tier: "client", status: "planned", contractState: "pending", repository: "BlueDragon33/Relax",
@@ -109,6 +130,17 @@ export const applicationRegistry: readonly ApplicationConfig[] = [
     deviceExperiences: standardDeviceExperiences,
     capabilities: ["Thiết bị & truy cập", "Tiến độ học", "AI", "Thanh toán & thời hạn", "Duyệt nội dung"],
     guardrails: ["Không quản trị dữ liệu của ứng dụng khác", "Không cấp quyền quản trị Trung tâm", "Không dùng chung registry thiết bị với site khác"],
+  },
+  {
+    id: "rdm", name: "RDM · Học tiếng Nga", shortName: "RDM · Tiếng Nga", href: "/apps/rdm", publicUrl: "https://rdm-study-v40.boiech-ai.workers.dev/",
+    initials: "RDM", iconPath: "/app-icons/rdm.svg", category: "Học tập", tier: "client", status: "warning", contractState: "pending",
+    repository: "BlueDragon33/Russian-Display-Master",
+    scope: "Ứng dụng học tiếng Nga A1 độc lập, ôn bài trên lớp, từ vựng, luyện nghe nói và thực hành tình huống. Application Management giữ vai trò quản lý danh mục và điều hướng.",
+    contractNote: "Đường dẫn học giữ nguyên. Khu quản trị đang chờ kiểm định hợp đồng RDM/AM và kết nối thật; chưa xác minh quyền, tài khoản, lớp học hay thao tác quản trị.",
+    devicePolicy: "Desktop, tablet/iPad và điện thoại dùng chính sách hiện hữu của RDM; không suy diễn quyền quản trị từ phiên Application Management.",
+    deviceExperiences: standardDeviceExperiences,
+    capabilities: ["Quản lý tài khoản và quyền", "Quản lý lớp học và học liệu", "Kiểm duyệt nội dung và báo cáo", "Theo dõi và nhật ký quản trị"],
+    guardrails: ["Không bật thao tác khi contract/backend chưa được kiểm chứng", "Không tự cấp quyền RDM từ Application Management", "Không thay đổi đường dẫn học hoặc dữ liệu đang sử dụng", "Không ghi nhận trạng thái connected từ metadata hoặc UI"],
   },
   {
     id: "health-care", name: "Sức khỏe Y tế", shortName: "Sức khỏe Y tế", href: "/apps/health-care", initials: "YT", iconPath: "/app-icons/health-care.svg", category: "Y tế", tier: "client", status: "warning", contractState: "migrating", repository: "BlueDragon33/Health_Care",

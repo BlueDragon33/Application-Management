@@ -1,6 +1,6 @@
 import { contractCategoryProfiles } from "./contract-category-profiles";
 import { normalizeManagedOrigin } from "./open-contract.server";
-import type { ApplicationCategory } from "./application-registry";
+import { isRdmTypedCatalogTarget, type ApplicationCategory } from "./application-registry";
 
 const CONTRACT_SCHEMA = "application-management.contract/v1";
 const DISCOVERY_TIMEOUT_MS = 5_000;
@@ -125,6 +125,11 @@ function enabledCapabilities(raw: Record<string, unknown>) {
 function identityFromContract(raw: Record<string, unknown>) {
   const applicationRaw = raw.application;
   const application = record(applicationRaw);
+  // Reserved identities are terminal even when other fields are malformed or conflicting.
+  if ([applicationRaw, application.id, raw.canonicalApplication, raw.appId].some((id) => isRdmTypedCatalogTarget({ id }))
+    || [application.repository, raw.repository].some((repository) => isRdmTypedCatalogTarget({ repository }))) {
+    throw new Error("RDM_TYPED_CONTROL_ONLY");
+  }
   const id = (
     typeof applicationRaw === "string"
       ? text(applicationRaw)
@@ -164,7 +169,9 @@ export async function discoverManagedContractOrigin(input: {
   credential?: unknown;
   directOnly?: boolean;
 }): Promise<ManagedContractDiscovery> {
+  if (isRdmTypedCatalogTarget({ publicUrl: input.target })) throw new Error("RDM_TYPED_CONTROL_ONLY");
   const target = await normalizeTarget(input.target);
+  if (isRdmTypedCatalogTarget(target)) throw new Error("RDM_TYPED_CONTROL_ONLY");
   const credential = text(input.credential);
   if (credential.length > 4_096) throw new Error("Credential khám phá vượt quá giới hạn 4096 ký tự.");
 
@@ -192,6 +199,7 @@ export async function discoverManagedContractOrigin(input: {
     try {
       const raw = await fetchCandidate(target.origin, candidate.path, candidate.credential);
       const identity = identityFromContract(raw);
+      if (isRdmTypedCatalogTarget(identity)) throw new Error("RDM_TYPED_CONTROL_ONLY");
       return {
         ...identity,
         categoryRequired: !identity.category,
@@ -202,6 +210,7 @@ export async function discoverManagedContractOrigin(input: {
         credentialRequired: Boolean(candidate.credential),
       };
     } catch (error) {
+      if (error instanceof Error && error.message === "RDM_TYPED_CONTROL_ONLY") throw error;
       failures.push(`${candidate.path}${candidate.credential ? " + credential" : ""}: ${error instanceof Error ? error.message : "không đọc được"}`);
     }
   }
@@ -237,6 +246,7 @@ export async function discoverManagedRepositoryContract(input: {
   const repository = normalizeRepository(input.repository);
   if (!repository) throw new Error("Repository phải có dạng owner/name hợp lệ.");
   const expectedId = text(input.expectedId);
+  if (isRdmTypedCatalogTarget({ id: expectedId, repository })) throw new Error("RDM_TYPED_CONTROL_ONLY");
   if (expectedId && !validAppId(expectedId)) throw new Error("Expected application.id không hợp lệ.");
 
   const failures: string[] = [];
@@ -255,6 +265,7 @@ export async function discoverManagedRepositoryContract(input: {
         }
         return { ...discovery, repository: discovery.repository ?? repository };
       } catch (error) {
+        if (error instanceof Error && error.message === "RDM_TYPED_CONTROL_ONLY") throw error;
         failures.push(`${branch}/${relativePath}: ${error instanceof Error ? error.message : "không đọc được"}`);
       }
     }

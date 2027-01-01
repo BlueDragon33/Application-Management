@@ -116,14 +116,6 @@ function standaloneCenter(user: { displayName: string; email: string }): CenterB
 const systemTools: readonly SystemTool[] = [
   { ...russianTimeTrainerTool, note: russianTimeTrainerTool.description },
   {
-    id: "tool-rdm-study-v40",
-    name: "RDM · Học tiếng Nga",
-    href: "https://rdm-study-v40.boiech-ai.workers.dev/",
-    category: "Tool",
-    note: "Mở bản học tiếng Nga v40. RDM tự kiểm tra quyền truy cập riêng qua Cloudflare.",
-    launchOnly: true,
-  },
-  {
     id: "tool-russian-daily",
     name: "Russian Daily · Lịch học & từ vựng",
     href: "/tools/russian-daily",
@@ -557,6 +549,7 @@ export default function ManagementDashboardV2({ user, authMode, defaultApprovalG
   const activeApps = useMemo<ApplicationConfig[]>(() => {
     const merged = new Map<string, ApplicationConfig>(staticApps.map((app) => [app.id, app]));
     for (const dynamicApp of operations?.managedApps ?? []) {
+      if (dynamicApp.id === "tool-rdm-study-v40" || dynamicApp.id === "rdm") continue;
       const existing = merged.get(dynamicApp.id);
       merged.set(dynamicApp.id, {
         ...(existing ?? {}),
@@ -1507,13 +1500,18 @@ function ApplicationsView({ apps, tools, summaryMap, devices, webBusy, launchWeb
   useEffect(() => scheduleClientInitialization(() => {
     try {
       const storedOrder = JSON.parse(window.localStorage.getItem(launcherOrderStorageKey) ?? "[]");
-      if (Array.isArray(storedOrder) && storedOrder.every((value) => typeof value === "string")) setManualOrder(storedOrder);
+      if (Array.isArray(storedOrder) && storedOrder.every((value) => typeof value === "string")) setManualOrder([...new Set<string>(storedOrder.map(id => id === "tool-rdm-study-v40" ? "rdm" : id))]);
     } catch {
       setManualOrder([]);
     }
     try {
       const storedCategories = JSON.parse(window.localStorage.getItem(launcherCategoryStorageKey) ?? "{}");
-      if (storedCategories && typeof storedCategories === "object" && !Array.isArray(storedCategories)) setCategoryOverrides(storedCategories as Record<string, string>);
+      if (storedCategories && typeof storedCategories === "object" && !Array.isArray(storedCategories)) {
+        const scopes = { ...storedCategories } as Record<string, string>;
+        delete scopes["tool-rdm-study-v40"];
+        if (scopes.rdm === "Tool") delete scopes.rdm;
+        setCategoryOverrides(scopes);
+      }
     } catch {
       setCategoryOverrides({});
     }
