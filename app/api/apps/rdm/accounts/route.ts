@@ -8,6 +8,7 @@ export async function POST(request:Request){
   try{
     const [user,mode]=await Promise.all([getChatGPTUser(),applicationAuthMode()]);
     if(!user||!genuineRdmOwnerIdentity(user,mode)||new URL(request.url).origin!==RDM_AM_PRODUCTION_ORIGIN)return deny('RDM_GENUINE_MANAGED_SESSION_REQUIRED',403);
+    if(new URL(request.url).pathname!=='/api/apps/rdm/accounts')return deny('RDM_PATH_DENIED',403);
     if(request.headers.get('origin')!==new URL(request.url).origin)return deny('RDM_ORIGIN_DENIED',403);
     if(!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))return deny('RDM_JSON_REQUIRED',415);
     if(Number(request.headers.get('content-length')||0)>8192)return deny('RDM_REQUEST_TOO_LARGE',413);

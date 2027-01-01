@@ -196,7 +196,7 @@ function sameOriginPost(request: Request, allowOpaqueLoginOrigin = false) {
   return !origin && !referer && !fetchSite;
 }
 
-function shell(title: string, body: string) {
+function shell(title: string, body: string, accountConsole = false) {
   return `<!doctype html>
 <html lang="vi">
 <head>
@@ -204,9 +204,28 @@ function shell(title: string, body: string) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} · Application Management</title>
 <style>
-:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#07120f;color:#effaf6}*{box-sizing:border-box}body{min-height:100vh;margin:0;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 20% 0,#123e32 0,transparent 36%),#07120f}.card{width:min(560px,100%);background:#0b211b;border:1px solid #1f5748;border-radius:18px;padding:26px;box-shadow:0 28px 80px #0009}h1{font-size:24px;margin:0 0 8px}h2{font-size:16px;margin:24px 0 8px}p{color:#a8c8bd;line-height:1.55}label{display:block;margin:14px 0 6px;font-size:13px;font-weight:700}input{width:100%;padding:12px 13px;border:1px solid #2c6857;border-radius:9px;background:#071812;color:#fff}button,.button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;margin-top:14px;padding:0 16px;border:1px solid #37a480;border-radius:9px;background:#167258;color:#fff;font-weight:800;text-decoration:none;cursor:pointer}.secondary{background:#102f27;border-color:#2b6857}.row{display:flex;gap:9px;flex-wrap:wrap}.error{padding:10px 12px;border:1px solid #9e4242;border-radius:9px;background:#401d1d;color:#ffd5d5}.success{padding:10px 12px;border:1px solid #29815f;border-radius:9px;background:#123d30;color:#caffec}.note{font-size:12px;color:#779d90}.field{padding:10px 12px;border:1px solid #244f43;border-radius:9px;background:#0a1915}.field span,.field strong{display:block}.field span{font-size:11px;color:#7ea596}.field strong{margin-top:4px;overflow-wrap:anywhere}.google{width:100%;background:#fff;color:#1f1f1f;border-color:#d8dadd}.divider{display:flex;align-items:center;gap:10px;margin:18px 0;color:#688f82;font-size:12px}.divider:before,.divider:after{content:"";height:1px;background:#244f43;flex:1}.qr-shell{display:grid;place-items:center;margin:16px auto;padding:14px;width:max-content;max-width:100%;border-radius:16px;background:#fff;box-shadow:0 10px 28px #0005}.qr-shell canvas,.qr-shell img{display:block;max-width:100%;height:auto}.qr-target{width:232px;min-height:232px;display:grid;place-items:center;color:#34564d;font-size:12px;text-align:center}.mfa-steps{margin:10px 0;padding-left:20px;color:#c6ded6;line-height:1.6}.manual-key{margin-top:14px;border-top:1px solid #245244;padding-top:10px}details{margin-top:12px;padding-top:4px}summary{cursor:pointer;color:#9bc4b6;font-size:13px;font-weight:700}</style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#07120f;color:#effaf6}*{box-sizing:border-box}body{min-height:100vh;margin:0;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 20% 0,#123e32 0,transparent 36%),#07120f}.card{width:min(560px,100%);background:#0b211b;border:1px solid #1f5748;border-radius:18px;padding:26px;box-shadow:0 28px 80px #0009}h1{font-size:24px;margin:0 0 8px}h2{font-size:16px;margin:24px 0 8px}p{color:#a8c8bd;line-height:1.55}label{display:block;margin:14px 0 6px;font-size:13px;font-weight:700}input{width:100%;padding:12px 13px;border:1px solid #2c6857;border-radius:9px;background:#071812;color:#fff}button,.button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;margin-top:14px;padding:0 16px;border:1px solid #37a480;border-radius:9px;background:#167258;color:#fff;font-weight:800;text-decoration:none;cursor:pointer}.secondary{background:#102f27;border-color:#2b6857}.row{display:flex;gap:9px;flex-wrap:wrap}.error{padding:10px 12px;border:1px solid #9e4242;border-radius:9px;background:#401d1d;color:#ffd5d5}.success{padding:10px 12px;border:1px solid #29815f;border-radius:9px;background:#123d30;color:#caffec}.note{font-size:12px;color:#779d90}.field{padding:10px 12px;border:1px solid #244f43;border-radius:9px;background:#0a1915}.field span,.field strong{display:block}.field span{font-size:11px;color:#7ea596}.field strong{margin-top:4px;overflow-wrap:anywhere}.google{width:100%;background:#fff;color:#1f1f1f;border-color:#d8dadd}.divider{display:flex;align-items:center;gap:10px;margin:18px 0;color:#688f82;font-size:12px}.divider:before,.divider:after{content:"";height:1px;background:#244f43;flex:1}.qr-shell{display:grid;place-items:center;margin:16px auto;padding:14px;width:max-content;max-width:100%;border-radius:16px;background:#fff;box-shadow:0 10px 28px #0005}.qr-shell canvas,.qr-shell img{display:block;max-width:100%;height:auto}.qr-target{width:232px;min-height:232px;display:grid;place-items:center;color:#34564d;font-size:12px;text-align:center}.mfa-steps{margin:10px 0;padding-left:20px;color:#c6ded6;line-height:1.6}.manual-key{margin-top:14px;border-top:1px solid #245244;padding-top:10px}details{margin-top:12px;padding-top:4px}summary{cursor:pointer;color:#9bc4b6;font-size:13px;font-weight:700}
+${accountConsole ? `body.account-console{display:block;min-height:100vh;padding:clamp(16px,2.1vw,36px);background:radial-gradient(ellipse at 82% 0,#123d4c 0,transparent 42%),#081520;color:#eef6fa}
+.account-console .card{width:100%;max-width:none;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none}
+.account-page{display:grid;gap:14px;max-width:1800px;margin:0 auto}
+.account-top{display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid #264251;padding-bottom:12px}
+.account-brand{display:flex;align-items:center;gap:12px;min-width:0}.account-mark{display:grid;place-items:center;flex:none;width:38px;height:38px;background:#144c56;border:1px solid #36b9b1;border-radius:10px;color:#c7fff4;font-size:20px;font-weight:800}
+.account-kicker{display:block;color:#9ebaca;font-size:11px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
+.account-page h1{font-size:clamp(23px,2vw,32px);line-height:1.15;margin:3px 0 0}.account-page h2{color:#e5f3f7;font-size:17px;margin:0 0 12px}.account-page p{margin:6px 0;line-height:1.45;color:#bed0da}.account-page .note{font-size:12px;color:#a6c2ce}
+.account-page .button,.account-page button{min-height:40px;margin:0;font-size:13px;border-radius:8px}.account-page .secondary{background:#152c3a;border-color:#416176;color:#e3eff4}.account-page button:not(.secondary){background:#157a72;border-color:#46d0b8;color:#fff}.account-page a:focus-visible,.account-page button:focus-visible,.account-page input:focus-visible,.account-page summary:focus-visible{outline:3px solid #79eadd;outline-offset:3px}
+.account-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.account-actions form{margin:0}.account-hero{display:flex;align-items:center;justify-content:space-between;gap:18px;background:linear-gradient(115deg,#112f43,#0e2736);border:1px solid #2c5366;border-radius:14px;padding:15px 20px;min-width:0}
+.account-hero-name{font-size:23px;font-weight:800;overflow-wrap:anywhere;line-height:1.2}.account-hero-email{font-size:13px;color:#b5cdd7;margin-top:3px;overflow-wrap:anywhere}.account-status-list{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.account-badge{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:4px 10px;border:1px solid #366779;border-radius:999px;font-size:12px;font-weight:750;color:#c9e5ee;background:#173846}.account-badge.good{background:#123d3b;border-color:#368a78;color:#a4f5dc}.account-badge.warn{background:#3d301d;border-color:#a7803b;color:#ffdd9b}
+.account-grid{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);align-items:start;gap:14px}
+.account-panel{min-width:0;padding:16px 18px;background:#0e2230;border:1px solid #2f4d5f;border-radius:13px}.account-panel.security{border-top:3px solid #3ac3ae;padding-top:14px}.account-panel .field{background:transparent;border:0;border-radius:0;padding:9px 0;border-bottom:1px solid #2b4655}.account-panel .field:last-child{border-bottom:0}.account-panel .field span{font-size:12px;color:#a8c0ce}.account-panel .field strong{font-size:14px;color:#eff8fa}.account-panel .field .note{margin:4px 0 0}
+.account-detail-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}.account-panel form{margin:0}.account-panel label{margin:0 0 5px;color:#d4e4ee;font-size:12px}.account-panel input{padding:9px 12px;min-height:39px;border-color:#45677a;background:#091b26;color:#f5fbff;font-size:14px}.account-profile-form{margin-top:14px!important;padding-top:14px;border-top:1px solid #2b4655;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}.account-profile-form h2,.account-profile-form button{grid-column:1/-1}.account-profile-form h2{margin-bottom:3px}.account-profile-form label{grid-row:2}.account-profile-form button{justify-self:start;margin-top:6px!important}
+.account-panel.security h2{margin-bottom:7px}.account-panel.security form{margin-top:12px}.account-panel.security form input+button{margin-top:10px}.account-panel.security form input{max-width:100%}.account-panel.security .note{margin:7px 0 0}.account-panel .danger-action{padding-top:12px;border-top:1px solid #394957;margin-top:14px!important}.account-panel .danger-action button.secondary{background:#342330;border-color:#92576a;color:#ffced8}.account-notice{margin:0!important}.account-page .account-recovery{border:1px solid #2d4d60;background:#0d222f;border-radius:11px;padding:12px 16px;margin:0}.account-recovery summary{color:#c6e4ee;font-size:13px}.account-recovery[open]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}.account-recovery[open]>summary{grid-column:1/-1}.account-recovery form{min-width:0}.account-recovery h2{margin:4px 0 8px}.account-recovery label{margin:7px 0 4px}.account-recovery input{min-height:38px;padding:8px 10px;background:#091b26;border-color:#45677a}.account-recovery button{margin-top:10px}
+.account-setup{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center}.account-setup>strong,.account-setup>.note,.account-setup>.manual-key{grid-column:1/-1}.account-setup .mfa-steps{font-size:12px;padding-left:17px;margin:0}.account-setup .qr-shell{padding:8px;margin:0}.account-setup .qr-target{width:176px;min-height:176px}.account-setup .manual-key{margin-top:4px;padding-top:5px}
+.account-session-note{margin-top:6px!important}.account-shell-warning{margin:0}
+@media(min-width:1050px) and (max-height:820px){body.account-console{padding:16px 22px}.account-page{gap:10px}.account-top{padding-bottom:9px}.account-hero{padding:11px 16px}.account-panel{padding:12px 15px}.account-panel.security{padding-top:10px}.account-panel .field{padding:7px 0}.account-profile-form{margin-top:10px!important;padding-top:10px}.account-panel.security form{margin-top:9px}.account-panel .danger-action{margin-top:10px!important;padding-top:9px}.account-setup .qr-target{width:148px;min-height:148px}.account-page .account-recovery{padding:10px 14px}}
+@media(max-width:800px){body.account-console{padding:12px}.account-page{gap:12px}.account-top{align-items:flex-start;flex-wrap:wrap}.account-actions{width:100%}.account-actions>*{flex:1}.account-actions form button{width:100%}.account-hero{align-items:flex-start;flex-direction:column;padding:14px}.account-grid{grid-template-columns:minmax(0,1fr)}.account-panel{padding:14px}.account-recovery[open]{display:block}.account-recovery form+form{margin-top:20px}.account-profile-form{grid-template-columns:minmax(0,1fr)}.account-profile-form label{grid-row:auto}.account-profile-form input[id=displayName]{grid-row:3}.account-profile-form label[for=phone]{grid-row:4}.account-setup{grid-template-columns:minmax(0,1fr)}.account-setup .qr-shell{margin:auto}.account-detail-group{grid-template-columns:minmax(0,1fr)}}
+` : ""}</style>
 </head>
-<body><main class="card">${body}</main></body>
+<body${accountConsole ? ' class="account-console"' : ""}><main class="card">${body}</main></body>
 </html>`;
 }
 
@@ -252,12 +271,25 @@ function accountPage(identity: ProductionIdentity, profile: AccountPageData, not
   const message = notice
     ? `<p class="${notice.startsWith("Lỗi:") || notice.startsWith("Cần ") ? "error" : "success"}">${escapeHtml(notice)}</p>`
     : "";
+  const verified = Boolean(identity.stepUpAt && Math.floor(Date.now()/1000) - identity.stepUpAt < STEP_UP_TTL_SECONDS);
+  const primaryEmail = profile.googleEmail || identity.email;
+  const googleLabel = profile.googleLinked
+    ? primaryEmail === identity.email ? "Google · cùng email quyền nội bộ" : `Google · ${escapeHtml(primaryEmail)}`
+    : "Tài khoản khôi phục";
+  const securityLabel = !profile.totp?.enabled ? "2FA đang tắt" : verified ? "2FA · Đã xác minh" : "2FA · Cần xác minh";
   return shell("Tài khoản & bảo mật", `
-    <h1>Tài khoản & bảo mật</h1>
-    <p>Quản lý trực tiếp tài khoản Production của Application Management.</p>
-    ${message}
+    <div class="account-page">
+      <header class="account-top">
+        <div class="account-brand"><span class="account-mark" aria-hidden="true">A</span><div><span class="account-kicker">Application Management · Bảo mật</span><h1>Tài khoản &amp; bảo mật</h1></div></div>
+        <div class="account-actions"><a class="button secondary" href="/">Về Application Management</a><form method="post" action="${LOGOUT_PATH}"><button class="secondary" type="submit">Đăng xuất</button></form></div>
+      </header>
+      ${message}
+      <section class="account-hero" aria-label="Danh tính và trạng thái phiên">
+        <div><span class="account-kicker">Email quyền nội bộ</span><div class="account-hero-name">${escapeHtml(identity.displayName)}</div><div class="account-hero-email">${escapeHtml(identity.email)}</div></div>
+        <div class="account-status-list"><span class="account-badge good">● ${identity.authMethod === "google" ? "Phiên Google" : "Phiên khôi phục"}</span><span class="account-badge ${profile.totp?.enabled && verified ? "good" : "warn"}">● ${securityLabel}</span></div>
+      </section>
     ${identity.mustChangePassword && identity.authMethod !== "google"
-      ? `<div class="field" role="status">
+      ? `<div class="field account-panel account-shell-warning" role="status">
           <span>Đăng nhập ứng dụng</span>
           <p class="note">Bạn đang dùng phiên mật khẩu khởi tạo. Đăng nhập bằng
           Google đã được xác minh để mở các ứng dụng liên kết mà không cần đổi
@@ -266,14 +298,29 @@ function accountPage(identity: ProductionIdentity, profile: AccountPageData, not
           <a class="button secondary" href="${googleOAuthStartPath()}">Tiếp tục bằng Google</a>
         </div>`
       : "" }
-    <div class="field"><span>Email quyền nội bộ</span><strong>${escapeHtml(identity.email)}</strong></div>
-    <div class="field"><span>Đăng nhập chính</span><strong>${profile.googleLinked ? `Google · ${escapeHtml(profile.googleEmail || identity.email)}` : "Tài khoản khôi phục"}</strong></div>
-    <div class="field"><span>Duy trì đăng nhập</span><strong>${identity.authMethod === "google" ? "Bật · tự gia hạn khi sử dụng ứng dụng" : "Phiên khôi phục · 12 giờ"}</strong>
-      <p class="note">Phiên Google mới: 30 ngày không hoạt động, tối đa 90 ngày kể từ lần đăng nhập. Phiên cũ cần đăng nhập lại một lần; xác minh thao tác nhạy cảm vẫn có hiệu lực 30 phút.</p>
-    </div>
-    <div class="field"><span>Bảo mật hai lớp (2FA)</span><strong>${profile.totp?.enabled ? "Đang bật · chỉ xác minh khi thao tác nhạy cảm" : "Đang tắt · có thể bật trong Cài đặt"}</strong></div>
+      <div class="account-grid">
+        <section class="account-panel" aria-label="Danh tính và phiên đăng nhập">
+          <h2>Danh tính &amp; phiên đăng nhập</h2>
+          <div class="account-detail-group">
+            <div class="field"><span>Đăng nhập chính</span><strong>${googleLabel}</strong></div>
+            <div class="field"><span>Duy trì đăng nhập</span><strong>${identity.authMethod === "google" ? "Tự gia hạn khi sử dụng ứng dụng" : "Phiên khôi phục · 12 giờ"}</strong></div>
+          </div>
+          <p class="note account-session-note">Phiên Google: 30 ngày không hoạt động, tối đa 90 ngày kể từ lần đăng nhập. Phiên cũ cần đăng nhập lại một lần; xác minh thao tác nhạy cảm vẫn có hiệu lực 30 phút.</p>
+    <form class="account-profile-form" method="post" action="${ACCOUNT_PATH}/profile">
+      <h2>Thông tin tài khoản</h2>
+      <label for="displayName">Tên hiển thị</label>
+      <input id="displayName" name="displayName" maxlength="80" required value="${escapeHtml(identity.displayName)}">
+      <label for="phone">Số điện thoại</label>
+      <input id="phone" name="phone" maxlength="32" inputmode="tel" value="${escapeHtml(profile.phone ?? "")}">
+      <button type="submit">Lưu thông tin</button>
+    </form>
+        </section>
+        <section class="account-panel security" aria-label="Xác thực bảo mật">
+          <span class="account-kicker">Hành động bảo mật</span>
+          <h2>Bảo mật hai lớp (2FA)</h2>
+          <p>${profile.totp?.enabled ? "Đang bật · chỉ xác minh khi thao tác nhạy cảm" : "Đang tắt · có thể bật trong Cài đặt"}</p>
     ${profile.setupSecret ? `
-      <div class="success">
+      <div class="success account-setup">
         <strong>Thiết lập Google Authenticator</strong>
         <ol class="mfa-steps">
           <li>Mở Google Authenticator trên điện thoại.</li>
@@ -314,20 +361,14 @@ function accountPage(identity: ProductionIdentity, profile: AccountPageData, not
         <button type="submit">Xác minh trong 30 phút</button>
         <p class="note">${identity.stepUpAt && Math.floor(Date.now()/1000) - identity.stepUpAt < STEP_UP_TTL_SECONDS ? "Phiên này vừa được xác minh tăng cường." : "Chưa có xác minh tăng cường gần đây."}</p>
       </form>
-      <form method="post" action="${ACCOUNT_PATH}/mfa/disable">
+      <form class="danger-action" method="post" action="${ACCOUNT_PATH}/mfa/disable">
         <button class="secondary" type="submit">Tắt Authenticator</button>
         <p class="note">Yêu cầu một lần xác minh tăng cường còn hiệu lực.</p>
       </form>
     ` : ""}
-    <form method="post" action="${ACCOUNT_PATH}/profile">
-      <h2>Thông tin tài khoản</h2>
-      <label for="displayName">Tên hiển thị</label>
-      <input id="displayName" name="displayName" maxlength="80" required value="${escapeHtml(identity.displayName)}">
-      <label for="phone">Số điện thoại</label>
-      <input id="phone" name="phone" maxlength="32" inputmode="tel" value="${escapeHtml(profile.phone ?? "")}">
-      <button type="submit">Lưu thông tin</button>
-    </form>
-    <details>
+        </section>
+      </div>
+    <details class="account-recovery">
       <summary>Tùy chọn khôi phục nâng cao · Đổi email / mật khẩu</summary>
     <form method="post" action="${ACCOUNT_PATH}/email">
       <h2>Đổi email quyền nội bộ</h2>
@@ -349,8 +390,8 @@ function accountPage(identity: ProductionIdentity, profile: AccountPageData, not
       <button type="submit">Đổi mật khẩu khôi phục</button>
     </form>
     </details>
-    <div class="row"><a class="button secondary" href="/">Về Application Management</a><form method="post" action="${LOGOUT_PATH}"><button class="secondary" type="submit">Đăng xuất</button></form></div>
-  `);
+    </div>
+  `, true);
 }
 
 function responseHtml(html: string, status = 200) {
@@ -960,6 +1001,23 @@ export async function productionStepUpGate(
   const state = await totpState(env, identity.email);
   const pathname = new URL(request.url).pathname;
   let payload: Record<string, unknown> = {};
+  if(pathname==="/api/apps/rdm/accounts") {
+    // Classify exactly the same RDM request that the route will consume. No
+    // malformed JSON or alternate content type can silently skip this gate.
+    const invalid=(code:string,status:number)=>Response.json({ok:false,code,applied:false},{status,headers:{"cache-control":"no-store, private","x-content-type-options":"nosniff"}});
+    const mediaType=(request.headers.get("content-type")??"").split(";",1)[0].trim().toLowerCase();
+    if(mediaType!=="application/json")return invalid("RDM_JSON_REQUIRED",415);
+    try{const parsed=await request.clone().json();if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return invalid("RDM_INVALID_JSON",400);payload=parsed as Record<string,unknown>;}catch{return invalid("RDM_INVALID_JSON",400);}
+    if(Object.hasOwn(payload,"productionChallenge"))return Object.keys(payload).length===1?null:invalid("INVALID_RDM_COMMAND",400);
+    const command=payload.command;
+    if(!command||typeof command!=="object"||Array.isArray(command))return invalid("INVALID_RDM_COMMAND",400);
+    const action=(command as Record<string,unknown>).action;
+    if(typeof action!=="string"||!action)return invalid("INVALID_RDM_COMMAND",400);
+    const readOnly=["list","sharing-list","audit","sharing-document-review"].includes(action);
+    const now=Math.floor(Date.now()/1000);
+    if(!readOnly&&(!state.enabled||!Number.isSafeInteger(identity.stepUpAt)||Number(identity.stepUpAt)>now||!stepUpFresh(identity)))return stepUpRequiredResponse(state.configured&&!state.enabled);
+    return null;
+  }
   if (request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
     payload = await request.clone().json().catch(() => ({})) as Record<string, unknown>;
   }

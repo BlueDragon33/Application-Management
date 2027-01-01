@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState } from 'react';
-import { rdmAccountAction } from '../../admin-device-client';
+import { AdminApiError, rdmAccountAction } from '../../admin-device-client';
+import AuthenticatorStepUp from '../../authenticator-step-up';
 
 type Row=Record<string,unknown>;
 const values=(v:unknown):Row[]=>Array.isArray(v)?v:[];
@@ -19,6 +20,7 @@ export default function RdmAdmin(){
  const [account,setAccount]=useState(''),[cls,setCls]=useState(''),[tier,setTier]=useState(4),[scope,setScope]=useState('rdm.shared.a1'),[days,setDays]=useState(30),[className,setClassName]=useState(''),[inviteDays,setInviteDays]=useState(7),[targetType,setTargetType]=useState('account');
  const [accountGrant,setAccountGrant]=useState<GrantDraft>(accountGrantDefault),[classGrant,setClassGrant]=useState<GrantDraft>(classGrantDefault);
  const locked=useRef(false);
+ const [mfa,setMfa]=useState<{setupRequired:boolean}|null>(null);
  const candidate=accounts?.initialOwnerCase as Row|undefined;
  const ownerCase=candidate&&typeof candidate.issuanceId==='string'&&/^[a-f0-9]{32}$/.test(candidate.issuanceId)&&typeof candidate.account_id==='string'&&/^acc_[a-f0-9]{32}$/.test(candidate.account_id)&&typeof candidate.login==='string'&&/^[a-z0-9][a-z0-9._-]{2,31}$/.test(candidate.login)&&candidate.expectedRevision===1&&typeof candidate.expiresAt==='number'&&Number.isSafeInteger(candidate.expiresAt)&&candidate.expiresAt>Date.now()?candidate:null;
  const selected=values(accounts?.accounts).find(x=>x.account_id===account),selectedClass=values(sharing?.classes).find(x=>x.class_id===cls);
@@ -40,8 +42,8 @@ export default function RdmAdmin(){
   if(!values(s.classes).some(x=>x.class_id===cls)){setCls('');setClassGrant(classGrantDefault);}
  }
  async function run(task:()=>Promise<void>){
-  if(locked.current)return;locked.current=true;setBusy(true);
-  try {await task();}catch {setAccounts(null);setSharing(null);setReview(null);setRights(false);setInvite('');setAudit([]);setStatus('Không xác nhận được thao tác hoặc phiên đã hết hạn. Không thử lại lệnh ghi; tải lại trạng thái từ RDM.');}
+  if(locked.current||mfa)return;locked.current=true;setBusy(true);
+  try {await task();}catch(error) {if(error instanceof AdminApiError&&error.data.code==='STEP_UP_REQUIRED'&&error.data.applied===false){setMfa({setupRequired:error.data.authenticatorSetupRequired===true});setStatus('Thao tác chưa được thực hiện. Xác minh phiên trước, sau đó chọn lại thao tác.');return;}setAccounts(null);setSharing(null);setReview(null);setRights(false);setInvite('');setAudit([]);setStatus('Không xác nhận được thao tác hoặc phiên đã hết hạn. Không thử lại lệnh ghi; tải lại trạng thái từ RDM.');}
   finally{locked.current=false;setBusy(false);}
  }
  async function read(){
@@ -67,8 +69,8 @@ export default function RdmAdmin(){
  const accountCommand=(action:string)=>({action,account_id:account,expectedRevision:selected?.entitlement_revision});
  const accountName=(i:unknown)=>label(values(accounts?.accounts).find(a=>a.account_id===i)?.display_name??i);
  return <div style={css}>
-  <p role="status">{status}</p><div><button disabled={busy} onClick={read}>Đọc / đối chiếu quyền RDM</button></div>
-  {accounts&&sharing&&<fieldset disabled={busy} style={css}>
+  <p role="status">{status}</p><div><button disabled={busy||!!mfa} onClick={read}>Đọc / đối chiếu quyền RDM</button></div>
+  {accounts&&sharing&&<fieldset disabled={busy||!!mfa} style={css}>
    <legend>Quyền tài khoản RDM</legend>
    <ul>{Object.entries(roles).map(([k,v])=><li key={k}>{k}. {v}</li>)}</ul>
    <p>Admin toàn quyền là Owner hiện hữu, không cấp cấp 1 qua thao tác phân tầng. Không chuyển quyền AM sang quyền RDM bằng nhãn giao diện.</p>
@@ -99,5 +101,6 @@ export default function RdmAdmin(){
    </section>
    <section><h2>Nhật ký</h2><button onClick={()=>run(async()=>{const r=await rdmAccountAction({action:'audit'});if(r.ok!==true||!Array.isArray(r.audit))throw Error();setAudit(values(r.audit));})}>Đọc nhật ký</button>{audit.map(a=><p key={label(a.id)}>{label(a.created_at)} · {label(a.action)} · {label(a.target)}</p>)}</section>
   </fieldset>}
+  {mfa&&<AuthenticatorStepUp verificationOnly setupRequired={mfa.setupRequired} finish={verified=>{setMfa(null);setStatus(verified?'Đã xác minh phiên. Chưa thực hiện thao tác; hãy chọn lại thao tác cần thực hiện.':'Đã hủy xác minh. Thao tác chưa được thực hiện.');}}/>}
  </div>;
 }

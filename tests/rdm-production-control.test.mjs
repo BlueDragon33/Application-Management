@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
+import {loadTs} from './helpers/load-ts.mjs';
 const data=s=>`data:text/javascript;base64,${Buffer.from(s).toString('base64')}`;
 const compile=(name,replacements={})=>{let s=readFileSync(name,'utf8');for(const [a,b] of Object.entries(replacements))s=s.replaceAll("'"+a+"'",JSON.stringify(b)).replaceAll('"'+a+'"',JSON.stringify(b));return data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText)};
 const sender=compile('app/rdm-account-control.server.ts');
@@ -67,16 +68,30 @@ test('scoped enrolled production device proof is one-shot, command-bound and fre
  const originalFetch=globalThis.fetch;let outbound=0;globalThis.fetch=async(url,init)=>{outbound++;assert.equal(new URL(url).origin,origin);if(url.endsWith('/__health'))return Response.json(health);if(url.endsWith('/api/control/runtime'))return Response.json(runtime);return Response.json({ok:true,accounts:[],sharePolicy:{registration_mode:'approval_required',revision:1}})};
  try{
   const {POST}=await import(routeSource);
-  const req=(body,host=senderOrigin)=>new Request(host+'/api/apps/rdm/accounts',{method:'POST',headers:{origin:host,'content-type':'application/json'},body:JSON.stringify(body)});
+  const req=(body,host=senderOrigin,path='/api/apps/rdm/accounts')=>new Request(host+path,{method:'POST',headers:{origin:host,'content-type':'application/json'},body:JSON.stringify(body)});
   const chReq={productionChallenge:{deviceId:id,commandDigest:await hex(JSON.stringify(command))}};
   assert.equal((await POST(req(chReq,'https://other.invalid'))).status,403);assert.equal(outbound,0);
+  for(const alias of ['/api/apps/rdm/accounts/','/api/apps/RDM/accounts','/api/apps/%72dm/accounts','/api/apps/rdm//accounts']){assert.equal((await POST(req(chReq,senderOrigin,alias))).status,403,alias);assert.equal(outbound,0);}
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM control_challenges WHERE nonce LIKE 'rdmprod1.%'").get().n,0);
   const challengeResponse=await POST(req(chReq));assert.equal(challengeResponse.status,200);const ch=await challengeResponse.json();
   const proof={command,controlDeviceId:id,challenge:ch.challenge,signature:b64(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},pair.privateKey,enc.encode(ch.message)))};
   assert.equal((await POST(req(proof))).status,200);assert.equal(outbound,3);
   assert.equal((await POST(req(proof))).status,403);assert.equal(outbound,3);
-  globalThis.__rdmProdFixture.AM_RDM_PRODUCTION_ENABLED='false';assert.equal((await POST(req(chReq))).status,503);assert.equal(outbound,3);globalThis.__rdmProdFixture.AM_RDM_PRODUCTION_ENABLED='true';
+  // Compose the actual Worker gate with the actual route, using only the in-memory D1 and mock receiver.
+  let enrolled=false;const {productionStepUpGate}=loadTs('worker/production-auth.ts',{'./totp':{totpState:async()=>({configured:true,enabled:enrolled})}});
+  const write={action:'approve',account_id:'acc_'+'f'.repeat(32),scope:'rdm.shared.a1',durationDays:1,expectedRevision:1};
+  const wr=await POST(req({productionChallenge:{deviceId:id,commandDigest:await hex(JSON.stringify(write))}}));assert.equal(wr.status,200);const wc=await wr.json();
+  const wp={command:write,controlDeviceId:id,challenge:wc.challenge,signature:b64(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},pair.privateKey,enc.encode(wc.message)))};
+  const gated=async(stepUpAt)=>{const request=req(wp);return await productionStepUpGate(request,{}, {email:user.email,stepUpAt})??await POST(request);};
+  const liveChallenge=()=>db.prepare('SELECT COUNT(*) AS n FROM control_challenges WHERE nonce=?').get(wc.challenge).n;
+  assert.equal(liveChallenge(),1);assert.equal((await gated(null)).status,403);assert.equal(liveChallenge(),1);assert.equal(outbound,3);
+  enrolled=true;assert.equal((await gated(Math.floor(Date.now()/1000)-1801)).status,403);assert.equal(liveChallenge(),1);assert.equal(outbound,3);
+  // Explicit subsequent call after verified current session: target is absent, so no remote write; nonce is consumed once.
+  assert.equal((await gated(Math.floor(Date.now()/1000))).status,409);assert.equal(liveChallenge(),0);assert.equal(outbound,6);
+  assert.equal((await gated(Math.floor(Date.now()/1000))).status,403);assert.equal(outbound,6);
+  globalThis.__rdmProdFixture.AM_RDM_PRODUCTION_ENABLED='false';assert.equal((await POST(req(chReq))).status,503);assert.equal(outbound,6);globalThis.__rdmProdFixture.AM_RDM_PRODUCTION_ENABLED='true';
   globalThis.__rdmProdHeaders=new Headers({'oai-authenticated-user-id':'preview-owner:'+user.email,'oai-authenticated-user-email':user.email});
-  assert.equal((await POST(req(chReq))).status,403);assert.equal(outbound,3);
+  assert.equal((await POST(req(chReq))).status,403);assert.equal(outbound,6);
  }finally{globalThis.fetch=originalFetch;delete globalThis.__rdmProdFixture;delete globalThis.__rdmProdHeaders;}
  db.close();
 });

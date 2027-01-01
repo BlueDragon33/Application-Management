@@ -1,7 +1,8 @@
 /** RDM-specific server adapter; uses existing AM Owner/device authorization, not a new account store. */
 export type Row = Record<string, unknown>;
 type InitialOwnerCase={issuanceId:string;account_id:string;login:string;expectedRevision:1;ownerPrincipal:string;ownerEmail:string;deviceId:string;databaseId:string;sourceHead:string;sourceTree:string;release:string;issuedAt:number;expiresAt:number;ownerExpiresAt:string};
-export type RdmConfig = {initialOwnerCase?:InitialOwnerCase; origin: string; secret: string; transport:'app-hmac'|'service-auth'; accessClientId?:string; accessClientSecret?:string; sourceHead: string; sourceTree: string; release: string };
+type RdmServiceBinding={fetch(request:Request):Promise<Response>};
+export type RdmConfig = {initialOwnerCase?:InitialOwnerCase; origin: string; secret: string; transport:'app-hmac'|'service-auth'|'service-binding'; serviceBinding?:RdmServiceBinding; accessClientId?:string; accessClientSecret?:string; sourceHead: string; sourceTree: string; release: string };
 export type RdmActor = { email: string; role: string; owner: boolean; status: string; ownerPrincipal?:string; deviceId?:string };
 type Identity = { userId: string; email: string };
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
@@ -11,8 +12,20 @@ export const RDM_PRODUCTION_DATABASE_ID='e93d73f4-d95d-488d-be59-353558999143';
 export const RDM_AM_PRODUCTION_ORIGIN = 'https://application-management.boiech-ai.workers.dev';
 const validProductionSecret = (key: unknown): key is string => typeof key==='string'&&key.length>=32&&key.length<=256&&/^[\x21-\x7e]+$/.test(key);
 const validAccessId=(value:unknown):value is string=>typeof value==='string'&&value.length>=10&&value.length<=128&&/^[A-Za-z0-9._-]+$/.test(value);
+const isServiceBinding=(b:unknown):b is RdmServiceBinding=>!!b&&typeof b==='object'&&typeof (b as RdmServiceBinding).fetch==='function';
 function validTransport(c:RdmConfig){
-  return c.transport==='app-hmac'||(c.transport==='service-auth'&&validAccessId(c.accessClientId)&&validProductionSecret(c.accessClientSecret)&&c.accessClientSecret!==c.secret);
+  return c.transport==='app-hmac'||(c.transport==='service-binding'&&isServiceBinding(c.serviceBinding))||(c.transport==='service-auth'&&validAccessId(c.accessClientId)&&validProductionSecret(c.accessClientSecret)&&c.accessClientSecret!==c.secret);
+}
+function rdmBoundFetcher(config:RdmConfig):Fetcher {
+  const binding=config.serviceBinding;
+  if(config.transport!=='service-binding'||!isServiceBinding(binding))throw new Error('RDM_SERVICE_BINDING_UNAVAILABLE');
+  return async(input,init)=>{
+    const u=new URL(input),path=u.pathname;
+    if(config.origin!==RDM_PRODUCTION_ORIGIN||input!==config.origin+path||!['/__health','/api/control/runtime','/api/control/accounts'].includes(path)||init?.credentials!=='omit'||init?.redirect!=='error')throw new Error('RDM_SERVICE_BINDING_TARGET_DENIED');
+    const request=new Request(u,init),h=request.headers;
+    if(request.method!==(path==='/api/control/accounts'?'POST':'GET')||h.has('cookie')||Array.from(h.keys()).some(name=>name.startsWith('cf-access-')||name.startsWith('cf-authorization'))||(path==='/__health'?h.has('authorization'):!h.has('authorization')))throw new Error('RDM_SERVICE_BINDING_REQUEST_DENIED');
+    return binding.fetch(request); // Exact server binding; never fall back to global fetch.
+  };
 }
 function rdmProductionRequestOptions(config:RdmConfig,path:string,token?:string,body?:string):RequestInit {
   if(config.origin!==RDM_PRODUCTION_ORIGIN||!validTransport(config)||!['/__health','/api/control/runtime','/api/control/accounts'].includes(path))throw new Error('RDM_PRODUCTION_GATE_NOT_CONFIGURED');
@@ -50,19 +63,24 @@ export function genuineRdmOwnerIdentity(user: Identity | null, mode: string) {
 const initialCaseKeys=['issuanceId','account_id','login','expectedRevision','ownerPrincipal','ownerEmail','deviceId','databaseId','sourceHead','sourceTree','release','issuedAt','expiresAt','ownerExpiresAt'].sort().join(',');
 const initialFields=(c:Row)=>typeof c.issuanceId==='string'&&/^[a-f0-9]{32}$/.test(c.issuanceId)&&typeof c.account_id==='string'&&/^acc_[a-f0-9]{32}$/.test(c.account_id)&&typeof c.login==='string'&&/^[a-z0-9][a-z0-9._-]{2,31}$/.test(c.login)&&c.expectedRevision===1;
 function caseActive(c:InitialOwnerCase){const t=Date.now();return c.issuedAt<=t&&t<c.expiresAt&&c.expiresAt-c.issuedAt<=900000;}
+// Match the exact initial-Owner receiver relation; generic ID grammar is unchanged.
+function canonicalInitialOwnerPrincipal(p:unknown,email:unknown){
+  return typeof email==='string'&&email.length<=160&&email===email.trim().toLowerCase()&&!email.endsWith('.invalid')&&!/[\u0000-\u001f\u007f-\u009f]/.test(email)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&p==='production:'+email;
+}
 function initialOwnerCase(env:Row,c:RdmConfig):InitialOwnerCase|undefined{
   if(env.AM_RDM_INITIAL_OWNER_ENABLED!=='true'||typeof env.AM_RDM_INITIAL_OWNER_CASE!=='string'||env.AM_RDM_INITIAL_OWNER_CASE.length>4096)return;
-  try{const x=row(JSON.parse(env.AM_RDM_INITIAL_OWNER_CASE));if(Object.keys(x).sort().join(',')!==initialCaseKeys||!initialFields(x)||typeof x.ownerPrincipal!=='string'||! /^[A-Za-z0-9._:-]{1,256}$/.test(x.ownerPrincipal)||/^(?:preview-owner|local|standalone):/i.test(x.ownerPrincipal)||typeof x.ownerEmail!=='string'||x.ownerEmail!==x.ownerEmail.toLowerCase()||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.ownerEmail)||typeof x.deviceId!=='string'||! /^[a-f0-9]{64}$/.test(x.deviceId)||x.databaseId!==RDM_PRODUCTION_DATABASE_ID||x.sourceHead!==c.sourceHead||x.sourceTree!==c.sourceTree||x.release!==c.release||!Number.isSafeInteger(x.issuedAt)||!Number.isSafeInteger(x.expiresAt)||typeof x.ownerExpiresAt!=='string')return;
+  try{const x=row(JSON.parse(env.AM_RDM_INITIAL_OWNER_CASE));if(Object.keys(x).sort().join(',')!==initialCaseKeys||!initialFields(x)||!canonicalInitialOwnerPrincipal(x.ownerPrincipal,x.ownerEmail)||typeof x.deviceId!=='string'||! /^[a-f0-9]{64}$/.test(x.deviceId)||x.databaseId!==RDM_PRODUCTION_DATABASE_ID||x.sourceHead!==c.sourceHead||x.sourceTree!==c.sourceTree||x.release!==c.release||!Number.isSafeInteger(x.issuedAt)||!Number.isSafeInteger(x.expiresAt)||typeof x.ownerExpiresAt!=='string')return;
     const value=x as unknown as InitialOwnerCase,ownerExpiry=Date.parse(value.ownerExpiresAt);if(!caseActive(value)||!Number.isFinite(ownerExpiry)||new Date(ownerExpiry).toISOString()!==value.ownerExpiresAt||ownerExpiry<=value.expiresAt||ownerExpiry-Date.now()>365*86400000)return;return value;
   }catch{return;}
 }
-function withInitialOwnerCase(env:Row,c:RdmConfig){const x=initialOwnerCase(env,c);return x?{...c,initialOwnerCase:x}:c;}
+function withInitialOwnerCase(env:Row,c:RdmConfig){const x=initialOwnerCase(env,c);return env.AM_RDM_INITIAL_OWNER_ENABLED==='true'?(x?{...c,initialOwnerCase:x}:null):c;}
 export function readRdmConfig(env: Row): RdmConfig | null {
-  // CF canonical user id includes @, which the previously reviewed one-time ownerPrincipal protocol does not accept. Never invent or broaden that authority.
-  if(env.AM_RDM_PRODUCTION_ENABLED!=='true'||env.AM_RDM_INITIAL_OWNER_ENABLED==='true') return null;
+  // Explicit opt-in; a missing or invalid one-time case never admits the bridge.
+  if(env.AM_RDM_PRODUCTION_ENABLED!=='true') return null;
   const origin=env.AM_RDM_PRODUCTION_ORIGIN,secret=env.RDM_PRODUCTION_CONTROL_BRIDGE_SECRET,transport=env.AM_RDM_PRODUCTION_TRANSPORT,accessClientId=env.RDM_PRODUCTION_ACCESS_CLIENT_ID,accessClientSecret=env.RDM_PRODUCTION_ACCESS_CLIENT_SECRET,sourceHead=env.AM_RDM_SOURCE_HEAD,sourceTree=env.AM_RDM_SOURCE_TREE,release=env.AM_RDM_RELEASE;
   const unrelated=[env.RDM_CONTROL_BRIDGE_SECRET,env.RDM_PREVIEW_ACCESS_KEY,env.CONTROL_SERVICE_SECRET,env.BOI_ECH_CONTROL_SERVICE_SECRET,env.BOI_CONTROL_SERVICE_SECRET];
   if(origin!==RDM_PRODUCTION_ORIGIN||!validProductionSecret(secret)||unrelated.includes(secret)||secret===accessClientSecret||typeof sourceHead!=='string'||! /^[a-f0-9]{40}$/.test(sourceHead)||typeof sourceTree!=='string'||! /^[a-f0-9]{40}$/.test(sourceTree)||typeof release!=='string'||! /^[A-Za-z0-9._:-]{1,128}$/.test(release))return null;
+  if(transport==='service-binding')return isServiceBinding(env.RDM_CONTROL)?withInitialOwnerCase(env,{origin,secret,transport,serviceBinding:env.RDM_CONTROL,sourceHead,sourceTree,release}):null;
   if(transport==='app-hmac')return withInitialOwnerCase(env,{origin,secret,transport,sourceHead,sourceTree,release});
   if(transport!=='service-auth'||!validAccessId(accessClientId)||!validProductionSecret(accessClientSecret)||unrelated.includes(accessClientSecret))return null;
   return withInitialOwnerCase(env,{origin,secret,transport,accessClientId,accessClientSecret,sourceHead,sourceTree,release});
@@ -173,7 +191,7 @@ function verifiedMutation(c:Row,ack:Row,state:Row,startedAt:number){
 }
 function caseForActor(config:RdmConfig,actor:RdmActor,c?:Row){
   const k=config.initialOwnerCase;
-  if(!k||!caseActive(k)||actor.ownerPrincipal!==k.ownerPrincipal||actor.deviceId!==k.deviceId||actor.email.trim().toLowerCase()!==k.ownerEmail)return null;
+  if(!k||!caseActive(k)||!canonicalInitialOwnerPrincipal(actor.ownerPrincipal,actor.email)||actor.ownerPrincipal!==k.ownerPrincipal||actor.deviceId!==k.deviceId||actor.email!==k.ownerEmail)return null;
   if(c&&(c.issuanceId!==k.issuanceId||c.account_id!==k.account_id||c.login!==k.login||c.expectedRevision!==k.expectedRevision))return null;
   return k;
 }
@@ -197,6 +215,7 @@ export async function executeRdmAccountCommand(config:RdmConfig,actor:RdmActor,c
   if(!actor.owner||actor.role!=='owner'||actor.status!=='approved'||!string(actor.email,160)||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(actor.email))return deny('OWNER_REQUIRED');
   if(config.origin!==RDM_PRODUCTION_ORIGIN||!validProductionSecret(config.secret)||!validTransport(config))return deny('RDM_PRODUCTION_GATE_NOT_CONFIGURED',503);
   const c=validateRdmCommand(command);if(!c)return deny('INVALID_RDM_COMMAND',400);
+  if(config.transport==='service-binding')fetcher=rdmBoundFetcher(config);
   const initial=c.action==='initial-owner-proof-binding'||c.action==='initial-owner';
   const initialCase=initial?caseForActor(config,actor,c):null;if(initial&&!initialCase)return deny('RDM_INITIAL_OWNER_CASE_DENIED',403);
   const isRead=readActions.includes(String(c.action));let attempted=false;

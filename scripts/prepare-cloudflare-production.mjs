@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { RDM_SECRET_KEYS, rdmReleaseConfiguration, rdmServiceBinding } from "./rdm-production-config.mjs";
 
 const TEMPLATE = "wrangler.production.example.jsonc";
 const OUTPUT = "wrangler.production.jsonc";
@@ -120,6 +121,8 @@ for (const secretName of [
   "PRICE_REPORT_CONTROL_SERVICE_SECRET",
   "VERCEL_TOKEN",
   "NEON_API_KEY",
+  ...RDM_SECRET_KEYS,
+  "AM_RDM_INITIAL_OWNER_ENABLED",
 ]) {
   if (source.includes(secretName)) throw new Error(`${secretName} must remain a Worker secret and never enter Wrangler vars.`);
 }
@@ -132,13 +135,17 @@ if(relaxEnabled&&!["true","false"].includes(relaxEnabled))throw Error("RELAX_PRO
 const relaxGoogleEnabled=text("RELAX_GOOGLE_GUEST_ENABLED");
 if(relaxGoogleEnabled&&!["true","false"].includes(relaxGoogleEnabled))throw Error("RELAX_GOOGLE_GUEST_ENABLED must be true, false or unset.");
 if(relaxGoogleEnabled==="true"&&relaxEnabled!=="true")throw Error("Relax guest Google requires the private Relax binding.");
-if(relaxEnabled==="true"){
- const varsMarker='  "vars": {';
- if(source.split(varsMarker).length!==2)throw Error("Unexpected production vars marker.");
- source=source.replace(varsMarker,varsMarker+"\n    \"RELAX_GOOGLE_GUEST_ENABLED\": "+JSON.stringify(relaxGoogleEnabled||"false")+",");
+const rdmConfig=rdmReleaseConfiguration(process.env);
+const varsMarker='  "vars": {';
+if(source.split(varsMarker).length!==2)throw Error("Unexpected production vars marker.");
+const injected={...rdmConfig,...(relaxEnabled==="true"?{RELAX_GOOGLE_GUEST_ENABLED:relaxGoogleEnabled||"false"}:{})};
+source=source.replace(varsMarker,varsMarker+Object.entries(injected).map(([k,v])=>"\n    "+JSON.stringify(k)+": "+JSON.stringify(v)+",").join(""));
+const bindings=[];
+if(relaxEnabled==="true")bindings.push({binding:"RELAX_CONTROL",service:"relax",entrypoint:"RelaxControl"},{binding:"RELAX_RUNTIME_GATEWAY",service:"relax",entrypoint:"RelaxRuntimeGateway"});
+const rdmBinding=rdmServiceBinding(rdmConfig);if(rdmBinding)bindings.push(rdmBinding);
+if(bindings.length){
  const marker='  "name": "application-management",';
  if(source.split(marker).length!==2||/"services"\s*:/.test(source))throw Error("Unexpected production template; refusing to overwrite service bindings.");
- const bindings=[{binding:"RELAX_CONTROL",service:"relax",entrypoint:"RelaxControl"},{binding:"RELAX_RUNTIME_GATEWAY",service:"relax",entrypoint:"RelaxRuntimeGateway"}];
  source=source.replace(marker,marker+"\n  \"services\": "+JSON.stringify(bindings)+",");
 }
 

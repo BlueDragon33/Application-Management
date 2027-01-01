@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { RDM_SECRET_KEYS, assertRdmGeneratedConfiguration } from "./rdm-production-config.mjs";
 
 const ROOT = process.cwd();
 const REDIRECT_PATH = path.join(ROOT, ".wrangler", "deploy", "config.json");
@@ -70,6 +71,7 @@ if (fs.readFileSync(assetHealthPath, "utf8").trim() !== "application-management-
 
 const vars = generated.vars && typeof generated.vars === "object" && !Array.isArray(generated.vars) ? generated.vars : {};
 if (vars.APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL !== EXPECTED_CHANNEL) fail(`Generated production channel must be ${EXPECTED_CHANNEL}.`);
+assertRdmGeneratedConfiguration(vars,generated.services,process.env);
 const revision = String(vars.APPLICATION_MANAGEMENT_BUILD_REVISION ?? "").trim();
 if (!/^[0-9a-f]{7,64}$/i.test(revision)) fail("Generated production artifact is missing a valid git revision.");
 
@@ -84,6 +86,8 @@ for (const forbidden of [
   "APPLICATION_MANAGEMENT_INITIAL_ADMIN_PASSWORD",
   "APPLICATION_MANAGEMENT_PRODUCTION_READBACK_SECRET",
   ".chatgpt.site",
+  ...RDM_SECRET_KEYS,
+  "AM_RDM_INITIAL_OWNER_ENABLED",
 ]) {
   if (generatedText.includes(forbidden)) fail(`Generated production artifact leaks or references forbidden value: ${forbidden}`);
 }

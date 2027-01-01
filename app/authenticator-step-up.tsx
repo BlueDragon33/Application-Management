@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import styles from "./authenticator-step-up.module.css";
 
-export default function AuthenticatorStepUp({ finish, setupRequired = false }: { finish: (verified: boolean) => void; setupRequired?: boolean }) {
+export default function AuthenticatorStepUp({ finish, setupRequired = false, verificationOnly = false }: { finish: (verified: boolean) => void; setupRequired?: boolean; verificationOnly?: boolean }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,18 +71,18 @@ export default function AuthenticatorStepUp({ finish, setupRequired = false }: {
 
   return <div className={styles.scrim}>
     <section ref={dialog} className={styles.dialog} role="dialog" aria-modal="true" aria-busy={busy} aria-label="Xác minh Authenticator" tabIndex={-1} onKeyDown={keyDown}>
-      <h2>Xác minh thay đổi</h2>
+      <h2>{verificationOnly ? "Xác minh phiên quản trị" : "Xác minh thay đổi"}</h2>
       {needsSetup ? <>
-        <p role="status">Tài khoản chưa bật Authenticator. Hoàn tất thiết lập ở tab mới, rồi quay lại nhập mã 6 số để lưu thay đổi đang chờ.</p>
+        <p role="status">{verificationOnly ? "Tài khoản chưa bật Authenticator. Hoàn tất thiết lập ở tab mới, rồi quay lại xác minh phiên quản trị." : "Tài khoản chưa bật Authenticator. Hoàn tất thiết lập ở tab mới, rồi quay lại nhập mã 6 số để lưu thay đổi đang chờ."}</p>
         <a className={styles.setupLink} href="/__account" target="_blank" rel="noopener noreferrer">Mở Tài khoản &amp; bảo mật</a>
-      </> : <p>Nhập mã 6 số từ Authenticator. Xác minh đúng sẽ tiếp tục lưu các thay đổi đang chờ.</p>}
+      </> : <p>{verificationOnly ? "Nhập mã 6 số từ Authenticator. Chỉ xác minh phiên; chưa thực hiện thao tác. Sau đó chọn lại thao tác cần thực hiện." : "Nhập mã 6 số từ Authenticator. Xác minh đúng sẽ tiếp tục lưu các thay đổi đang chờ."}</p>}
       <form onSubmit={(event) => void submit(event)}>
         <label htmlFor="policy-authenticator-code">Mã Authenticator</label>
         <input ref={input} id="policy-authenticator-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onInput={(event) => setCode(event.currentTarget.value.replace(/\D/g, "").slice(0, 6))} disabled={busy} aria-describedby={error ? "policy-authenticator-error" : undefined}/>
         {error ? <p id="policy-authenticator-error" role="alert" className={styles.error}>{error}</p> : null}
         <div className={styles.actions}>
-          <button type="button" onClick={() => finish(false)} disabled={busy}>Hủy · giữ bản nháp</button>
-          <button type="submit" disabled={busy}>{busy ? "Đang xác minh…" : "Xác minh và lưu"}</button>
+          <button type="button" onClick={() => finish(false)} disabled={busy}>{verificationOnly ? "Hủy" : "Hủy · giữ bản nháp"}</button>
+          <button type="submit" disabled={busy}>{busy ? "Đang xác minh…" : verificationOnly ? "Xác minh" : "Xác minh và lưu"}</button>
         </div>
       </form>
     </section>

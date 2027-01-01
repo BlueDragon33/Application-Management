@@ -55,7 +55,7 @@ export async function inspectProduction({ env, runWrangler, fetch: http = fetch,
   const bindings = value(3)?.body?.result?.bindings;
   if (value(3)?.status !== 200 || value(3)?.body?.success !== true || !Array.isArray(bindings) || !bindings.some(binding => binding.name === "DB" && binding.type === "d1" && typeof binding.id === "string" && binding.id.toLowerCase() === productionId)) blockers.push("LIVE_DATABASE_BINDING_MISMATCH");
   let liveVariablesPreservable = false;
-  try { preservedProductionEnvironment(value(3)?.body); liveVariablesPreservable = true; } catch { blockers.push("LIVE_VARIABLE_PRESERVATION_UNAVAILABLE"); }
+  try { preservedProductionEnvironment(value(3)?.body, env); liveVariablesPreservable = true; } catch { blockers.push("LIVE_VARIABLE_PRESERVATION_UNAVAILABLE"); }
   const database = value(4);
   let pendingMigrations = null;
   if (!Array.isArray(database) || database.length !== 3 || database.some(result => result.success !== true || !Array.isArray(result.results))) blockers.push("DATABASE_INSPECTION_UNAVAILABLE");

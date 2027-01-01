@@ -2,16 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { RDM_RELEASE_KEYS, assertRdmLiveBindings } from "./rdm-production-config.mjs";
 
 const productionOrigin = "https://application-management.boiech-ai.workers.dev";
 const boiOrigin = "https://boi-ech.boiech-ai.workers.dev";
 const clientVariables = ["BOI_ECH_BASE_URL", "HEALTH_CARE_BASE_URL", "RU_LIFE_BASE_URL", "BAUMAN_CONTROL_BASE_URL", "BAUMAN_APP_ORIGIN", "GROWUP_BASE_URL", "GROWUP_CONTROL_BASE_URL", "PRICE_REPORT_CONTROL_BASE_URL"];
 
-export function preservedProductionEnvironment(settings) {
+export function preservedProductionEnvironment(settings, explicit={}) {
   if (settings?.success !== true || !Array.isArray(settings.result?.bindings)) throw new Error("LIVE_VARIABLES_UNAVAILABLE");
+  assertRdmLiveBindings(settings.result.bindings, explicit);
   const allowed = new Set([...clientVariables, "CONTROL_OWNER_EMAILS", "CONTROL_PLANE_NETWORK_MODE", "APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL", "APPLICATION_MANAGEMENT_ACCESS_MODE", "APPLICATION_MANAGEMENT_BUILD_REVISION", "RELAX_GOOGLE_GUEST_ENABLED"]);
   const vars = {};
   for (const binding of settings.result.bindings) {
+    // RDM values are validated against protected release inputs, never copied from live to GITHUB_ENV.
+    if(RDM_RELEASE_KEYS.includes(binding.name))continue;
     if (binding.type !== "plain_text") {
       if (allowed.has(binding.name)) throw new Error("LIVE_VARIABLE_TYPE_INVALID");
       continue;
@@ -144,7 +148,7 @@ async function main() {
     const account = normalizeCloudflareAccountId(process.env.CLOUDFLARE_ACCOUNT_ID);
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/application-management/settings`, { method: "GET", redirect: "error", headers: { authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}` }, signal: AbortSignal.timeout(20_000) });
     if (!response.ok || !process.env.GITHUB_ENV) throw new Error("LIVE_VARIABLES_UNAVAILABLE");
-    const values = preservedProductionEnvironment(await response.json());
+    const values = preservedProductionEnvironment(await response.json(), process.env);
     fs.appendFileSync(process.env.GITHUB_ENV, Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(""));
     console.log("Live production variables preserved; no credential write performed.");
   } else if (mode === "smoke-central") {

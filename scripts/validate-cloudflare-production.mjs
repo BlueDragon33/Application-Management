@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { RDM_SECRET_KEYS, RDM_RELEASE_KEYS, rdmReleaseConfiguration } from "./rdm-production-config.mjs";
 
 const LOCAL_D1_ID = "00000000-0000-0000-0000-000000000003";
 const LEGACY_SITES_D1_ID = "1cf8f6b4-6c23-4479-8751-47703ecac92b";
@@ -52,9 +53,14 @@ for (const secretName of [
   "BAUMAN_CONTROL_SERVICE_SECRET",
   "GROWUP_CONTROL_SERVICE_SECRET",
   "PRICE_REPORT_CONTROL_SERVICE_SECRET",
+  ...RDM_SECRET_KEYS,
+  "AM_RDM_INITIAL_OWNER_ENABLED",
 ]) {
   if (config.includes(secretName)) fail(`${secretName} must remain a Worker secret and never enter production vars.`);
 }
+
+const expectedRdm=rdmReleaseConfiguration(process.env);
+for(const key of RDM_RELEASE_KEYS){const actual=stringVar(config,key);if(actual!==(expectedRdm[key]??null))fail("RDM production config does not match explicit protected release.");}
 
 if (stringVar(config, "CONTROL_PLANE_NETWORK_MODE") !== "production") fail("Production must use production network resolution.");
 if (stringVar(config, "APPLICATION_MANAGEMENT_DEPLOYMENT_CHANNEL") !== "cloudflare-production") fail("Production deployment channel mismatch.");
