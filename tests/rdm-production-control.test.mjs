@@ -38,7 +38,14 @@ test('actual sender requires exact production health/runtime; HMAC audience and 
 test('scoped enrolled production device proof is one-shot, command-bound and fresh owner/device',async()=>{
  const {issueRdmProductionChallenge,consumeRdmProductionProof,revalidateRdmProductionDevice}=await import(proofSource);
  const db=new DatabaseSync(':memory:');for(const f of ['0000_powerful_squadron_supreme.sql','0004_production_accounts.sql'])db.exec(readFileSync('drizzle/'+f,'utf8'));
- const D1={prepare(sql){return{bind(...args){return{async first(){return db.prepare(sql).get(...args)||null},async run(){return{meta:db.prepare(sql).run(...args)}}}}}}};
+ // Node 22.13 sqlite treats numbered ?N parameters as named slots; D1 binds by index.
+ // Preserve the production SQL, including reused slots, and adapt only this local fixture.
+ const D1={prepare(sql){return{bind(...args){
+  const numbered=[...sql.matchAll(/\?(\d+)/g)].map(m=>Number(m[1]));
+  const parameters=numbered.length?[Object.fromEntries(args.map((value,i)=>['?'+(i+1),value]))]:args;
+  if(numbered.length)assert.equal(Math.max(...numbered),args.length);
+  return{async first(){return db.prepare(sql).get(...parameters)||null},async run(){return{meta:db.prepare(sql).run(...parameters)}}};
+ }}}};
  const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']),pub=await crypto.subtle.exportKey('jwk',pair.publicKey),key={kty:pub.kty,crv:pub.crv,x:pub.x,y:pub.y},id=await hex(JSON.stringify(key));
  const account={email:user.email,role:'owner',status:'active',display_name:'Fixture',password_hash:'synthetic-unused',password_salt:'synthetic-unused',password_iterations:1,must_change_password:0};const cols=db.prepare('PRAGMA table_info(control_accounts)').all().map(c=>c.name).filter(c=>Object.hasOwn(account,c));db.prepare('INSERT INTO control_accounts ('+cols.join(',')+') VALUES ('+cols.map(()=>'?').join(',')+')').run(...cols.map(c=>account[c]));
  db.prepare("INSERT INTO control_devices(device_id,display_code,public_key_jwk,email,status) VALUES (?,?,?,?,?)").run(id,'FIXTURE',JSON.stringify(key),user.email,'approved');
